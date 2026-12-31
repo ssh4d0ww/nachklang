@@ -102,7 +102,7 @@ export function createBeat({ button, label, clear, cover, glow }) {
     glow.style.opacity = "";
   }
 
-  // called every frame while the app is open
+  // called every frame while the app is open, returns how strong the beat is (0 to 1)
   function frame(position, { playing, visible }) {
     const now = performance.now();
     if (playing) clock += now - last;
@@ -111,14 +111,22 @@ export function createBeat({ button, label, clear, cover, glow }) {
     // beat stays even, but jump along when the user seeks.
     const drift = position - clock;
     clock = Math.abs(drift) > 350 || !playing ? position : clock + drift * 0.006;
-    if (!playing || !visible || !motionOn()) return rest();
-    resting = false;
+    if (!playing || !motionOn()) {
+      rest();
+      return 0;
+    }
     const b = known();
     let hit; // 1 right on the beat, then falling to 0
     if (b) hit = Math.exp((-5 * mod(clock - b.offset, 60000 / b.bpm)) / (60000 / b.bpm));
     else hit = (1 + Math.sin(now / 900)) / 2;
+    if (!visible) {
+      rest();
+      return hit;
+    }
+    resting = false;
     cover.style.scale = String(1 + hit * (b ? 0.018 : 0.006));
     glow.style.opacity = String(b ? 0.3 + hit * 0.45 : 0.3 + hit * 0.12);
+    return hit;
   }
 
   button.addEventListener("pointerdown", (e) => {

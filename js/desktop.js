@@ -31,7 +31,7 @@ export function setupDesktop(actions) {
   document.body.append(bar);
 
   // empty areas at the top move the window
-  for (const el of document.querySelectorAll(".mainbar, .np .topbar, #login")) el.setAttribute("data-tauri-drag-region", "");
+  for (const el of document.querySelectorAll(".mainbar, .np .topbar, .cinema-top, #login")) el.setAttribute("data-tauri-drag-region", "");
   document.querySelector(".side-brand").setAttribute("data-tauri-drag-region", "deep");
 
   win.onCloseRequested((e) => {

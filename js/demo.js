@@ -297,6 +297,26 @@ export function createDemoApi() {
       await sleep(200);
       return { items: s.history.map((h) => ({ track: items[h.i], played_at: new Date(h.at).toISOString(), context: null })) };
     },
+    async top(type, range) {
+      await sleep(260);
+      const turn = { short_term: 0, medium_term: 4, long_term: 7 }[range] || 0;
+      const list = type === "artists" ? artists : items;
+      return page(list.map((_, i) => list[(i * 7 + turn) % list.length]).filter((x, i, a) => a.indexOf(x) === i), 0, 10);
+    },
+    // made-up listening log: [time in s, length in s]
+    plays() {
+      const rand = mulberry(7);
+      const now = Math.floor(Date.now() / 1000);
+      const log = [];
+      for (let d = 6; d >= 0; d--) {
+        const evening = new Date();
+        evening.setDate(evening.getDate() - d);
+        evening.setHours(17 + Math.floor(rand() * 3), 12, 0, 0);
+        let at = Math.min(evening.getTime() / 1000, now - 5400);
+        for (let k = 12 + Math.floor(rand() * 30); k > 0 && at < now; k--) log.push([Math.floor((at += 150 + rand() * 90)), 200]);
+      }
+      return log;
+    },
     async isSaved(uris) {
       await sleep(80);
       return [].concat(uris).map((u) => s.liked.has(u));

@@ -4,12 +4,15 @@ import { store } from "./store.js";
 import * as auth from "./auth.js";
 import { createSpotifyApi } from "./api.js";
 import { createDemoApi } from "./demo.js";
-import { blurredCover, coverTint, vivid } from "./color.js";
+import { blurredCover, coverTint, sceneColors, vivid } from "./color.js";
 import { icon, deviceIcon, hydrateIcons } from "./icons.js";
 import { createLibrary } from "./library.js";
 import { createHome } from "./home.js";
 import { createBeat } from "./beat.js";
 import { autostart, isDesktop, keepInTray, setupDesktop } from "./desktop.js";
+import { createCinema } from "./cinema.js";
+import { createStats, record } from "./stats.js";
+import { hearts, nudge, rings, setupPlay } from "./play.js";
 import { createSpeaker, setSpeakerWanted, speakerWanted } from "./speaker.js";
 import { applyMotion, FLIP_MS, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
 
@@ -56,6 +59,7 @@ const el = {
   dockTrack: $("#dock-track"),
   dockFill: $("#dock-fill"),
   dockPos: $("#dock-pos"),
+  cinemaFill: $("#cinema-fill"),
   dockDur: $("#dock-dur"),
   dockVolumeRow: $("#dock-volume-row"),
   dockVolume: $("#dock-volume"),
@@ -98,6 +102,19 @@ const library = createLibrary({
   scroller: () => scroller(),
   cardCover: (kind, id) => home.cardCover(kind, id),
   viewChanged: (open) => showPage(open),
+  renderStats: (view, paint) => stats.render(view, paint),
+  statsRange: (range) => stats.setRange(range),
+});
+
+const stats = createStats({
+  api: () => api,
+  locked: () => api?.kind === "spotify" && auth.missingScopes(["user-top-read"]).length > 0,
+});
+
+const cinema = createCinema({
+  skip: (dir) => skip(dir),
+  togglePlay: () => togglePlay(),
+  toast: (t) => toast(t),
 });
 
 const home = createHome({
@@ -139,6 +156,7 @@ async function init() {
   applyMotion();
   hydrateIcons();
   bindEvents();
+  setupPlay();
   setupDesktop({ toggle: () => togglePlay(), next: () => skip(1), previous: () => skip(-1) });
   registerServiceWorker();
 
@@ -162,6 +180,7 @@ async function init() {
 function showLogin() {
   stopPolling();
   speaker.stop();
+  cinema.hide();
   api = null;
   el.player.hidden = true;
   el.login.hidden = false;
@@ -254,6 +273,7 @@ function enterPlayer() {
   recentTried = false;
   library.reset();
   home.reset();
+  stats.reset();
   recentAt = 0;
   showPlayer(false);
   showPage(false);
@@ -481,6 +501,8 @@ function render() {
 
   el.dockTitle.textContent = hasTrack ? s.name : "Nothing playing";
   beat.setTrack(hasTrack ? s.id : null);
+  cinema.setTrack(hasTrack ? s : null);
+  document.documentElement.classList.toggle("music-on", !!s?.playing);
   el.dockArtist.textContent = el.artist.textContent;
   home.setState(s);
 
@@ -564,6 +586,7 @@ async function loadNextUp() {
     nextUp = q.queue?.find(Boolean) || null;
     const cover = nextUp && normalize({ item: nextUp }).cover;
     if (cover) new Image().src = cover;
+    cinema.setNext(nextUp && { id: nextUp.id, cover });
   } catch {
     /* then "next" waits for the answer, as before */
   }
@@ -604,6 +627,7 @@ function setBackdrop(url) {
     if (rgb) {
       rootStyle.setProperty("--tint", rgb.join(" "));
       rootStyle.setProperty("--vivid", vivid(rgb).join(" "));
+      cinema.setColors(...sceneColors(rgb));
       // color at the very bottom of the background, also used for the strip below the home indicator
       rootStyle.setProperty("--bottom", rgb.map((v) => Math.round(7 + v * 0.18)).join(" "));
     } else {
@@ -618,10 +642,11 @@ function setBackdrop(url) {
 function tick() {
   requestAnimationFrame(tick);
   if (!state?.id) return;
-  beat.frame(currentPosition(), { playing: state.playing, visible: el.player.classList.contains("np-open") });
+  const hit = beat.frame(currentPosition(), { playing: state.playing, visible: !cinema.isOpen() && el.player.classList.contains("np-open") });
+  cinema.frame({ beat: hit, playing: state.playing });
   const pos = seekMs ?? currentPosition();
   const ratio = state.duration ? Math.min(1, pos / state.duration) : 0;
-  el.fill.style.transform = el.dockFill.style.transform = `scaleX(${ratio})`;
+  el.fill.style.transform = el.dockFill.style.transform = el.cinemaFill.style.transform = `scaleX(${ratio})`;
   const sec = Math.floor(pos / 1000);
   if (sec !== lastSecond) {
     lastSecond = sec;
@@ -805,6 +830,7 @@ async function toggleLike() {
   if (!uri) return;
   const saved = el.like.getAttribute("aria-pressed") === "true";
   el.like.setAttribute("aria-pressed", String(!saved));
+  if (!saved) hearts(el.like);
   try {
     await (saved ? api.unsave(uri) : api.save(uri));
     toast(saved ? "Removed from Liked Songs" : "Added to Liked Songs");
@@ -1130,7 +1156,9 @@ async function loadRecent() {
   const from = api;
   try {
     const r = await api.recent();
-    if (api === from) home.setRecent(r?.items || []);
+    if (api !== from) return;
+    home.setRecent(r?.items || []);
+    if (api.kind === "spotify") record(r?.items || []);
   } catch {
     /* just a bonus, the section stays hidden */
   }
@@ -1260,17 +1288,30 @@ function bindEvents() {
     }
   });
 
-  el.play.addEventListener("click", togglePlay);
-  $("#btn-next").addEventListener("click", () => skip(1));
-  $("#btn-prev").addEventListener("click", () => skip(-1));
+  for (const where of ["btn", "dock", "cinema"]) {
+    for (const [name, dir] of [["next", 1], ["prev", -1]]) {
+      const b = $(`#${where}-${name}`);
+      b.addEventListener("click", () => {
+        nudge(b, dir);
+        skip(dir);
+      });
+    }
+    const play = $(`#${where}-play`);
+    play.addEventListener("click", () => {
+      rings(play);
+      togglePlay();
+    });
+  }
+  for (const id of ["#btn-cinema", "#dock-cinema"]) $(id).addEventListener("click", () => cinema.show());
+  $("#btn-stats").addEventListener("click", () => {
+    showPlayer(false);
+    library.openStats();
+  });
   el.shuffle.addEventListener("click", toggleShuffle);
   el.repeat.addEventListener("click", cycleRepeat);
   el.like.addEventListener("click", toggleLike);
   el.volume.addEventListener("input", onVolumeInput);
   el.dockVolume.addEventListener("input", onVolumeInput);
-  el.dockPlay.addEventListener("click", togglePlay);
-  $("#dock-next").addEventListener("click", () => skip(1));
-  $("#dock-prev").addEventListener("click", () => skip(-1));
   $("#dock-open").addEventListener("click", () => openPlayer(el.dockImg));
   $("#dock-device").addEventListener("click", () => openDevices());
   $("#btn-collapse").addEventListener("click", closePlayer);
@@ -1344,7 +1385,8 @@ function bindEvents() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (openSheetEl) closeSheet();
+      if (cinema.isOpen()) cinema.hide();
+      else if (openSheetEl) closeSheet();
       else closePlayer();
     }
     if (e.code === "Space" && !el.player.hidden && !/INPUT|BUTTON/.test(document.activeElement?.tagName)) {

@@ -79,3 +79,22 @@ export function blurredCover(url) {
     img.src = url;
   });
 }
+
+// Two strong colors for the cinema scenes: the cover color with more
+// saturation and a second one a step further around the color wheel.
+export function sceneColors(rgb) {
+  const [r, g, b] = rgb.map((v) => v / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  const gray = d < 0.06;
+  let h = 265;
+  if (!gray) h = 60 * (max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4);
+  const hsl = (hue, sat, light) => {
+    const f = (n) => {
+      const k = (n + hue / 30) % 12;
+      return Math.round(255 * (light - sat * Math.min(light, 1 - light) * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+    };
+    return [f(0), f(8), f(4)];
+  };
+  // covers without color get a cool white with a violet touch
+  return gray ? [hsl(250, 0.45, 0.72), hsl(300, 0.75, 0.6)] : [hsl(h, 0.92, 0.6), hsl((h + 52) % 360, 0.9, 0.58)];
+}

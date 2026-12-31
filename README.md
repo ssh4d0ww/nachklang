@@ -26,6 +26,8 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 - **Player bar:** always at hand; click the track to open the full player
 - **Player:** large cover, play/pause, previous/next, seek by dragging, shuffle, repeat (off / all / one), volume
 - **Motion:** covers fly between cards, playlists and the player, titles come into focus letter by letter, buttons spring back. Follows the system setting for reduced motion, with its own switch in the menu
+- **Cinema mode:** just the music in front of a living scene in the colors of the cover: a neon street in the rain, northern lights or a flight through the stars
+- **Your listening:** time per day, your loudest hour, top songs and artists
 - **Heartbeat:** tap along with a track once and its cover pulses to the beat from then on
 - **Swipe:** swipe the cover left for the next track, right for the previous one
 - **Pause and resume:** after pausing, the last track stays on screen and resumes at the same position, even when Spotify has gone idle
@@ -83,6 +85,8 @@ flowchart LR
 - **iOS details:** safe areas (notch, home indicator), separate storage for Safari and home screen apps, and a fallback for the empty strip iOS 26 leaves at the bottom of web apps.
 
 - **Smooth on purpose:** the background is blurred once per cover instead of live, and data for the next track loads only after the cover has turned. The next track is known in advance, so “next” reacts immediately instead of waiting for Spotify.
+- **Scenes are shaders:** each background is a single WebGL fragment shader, so it runs on the graphics card. If a device is too slow, the resolution drops step by step.
+- **Honest numbers:** Spotify has no listening times in its API, only the last 50 plays. Nachklang logs them locally and never counts a skipped track for longer than it was playing.
 - **Tapped tempo:** new Spotify apps get no tempo data from the API. `beat.js` fits a beat grid through your taps (least squares) and follows the reported track position smoothly, so the pulse stays even between polls.
 
 ## Project structure
@@ -97,6 +101,10 @@ js/api.js             Spotify Web API (only the endpoints needed)
 js/auth.js            PKCE login, storing and refreshing tokens
 js/demo.js            simulation for demo mode
 js/motion.js          flying covers, card flip, title animation, on/off switch
+js/cinema.js          cinema mode with the cover carousel
+js/scenes.js          its backgrounds (WebGL shaders)
+js/stats.js           listening stats and the local listening log
+js/play.js            tilting covers, light that follows the mouse, rings and hearts
 js/beat.js            tapped tempo and the pulsing cover
 js/color.js           base and accent color from the cover
 js/icons.js           custom line icons
@@ -135,7 +143,7 @@ python -m http.server 8080 --bind 127.0.0.1
 ## Ideas
 
 - TypeScript and automated tests (e.g. Vitest), checks with GitHub Actions
-- Lyrics view, a cinema mode with different scenes
+- Lyrics view
 - More gestures, e.g. long-press a track for more options
 
 ---

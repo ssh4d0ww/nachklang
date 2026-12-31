@@ -98,12 +98,16 @@ export function createHome(ctx) {
   }
 
   function setLibrary({ playlists, albums, likedTotal }) {
-    const items = [
+    const list = [
       { kind: "liked", title: "Liked Songs", sub: `${likedTotal} songs` },
       ...playlists.map((p) => ({ kind: "playlist", id: p.id, img: pickImage(p.images, 120), title: p.name, sub: p.owner?.display_name || "Playlist" })),
       ...albums.map((a) => ({ kind: "album", id: a.id, img: pickImage(a.images, 120), title: a.name, sub: (a.artists || []).map((x) => x.name).join(", ") })),
     ].slice(0, MAX_CARDS);
-    el.cards.innerHTML = items.map(card).join("");
+    // the cards pop in one after another, but only the first time
+    el.cards.classList.toggle("is-entering", !!el.cards.querySelector(".skeleton"));
+    el.cards.innerHTML = list.map(card).join("");
+    [...el.cards.children].forEach((c, i) => c.style.setProperty("--i", i));
+    entered(el.cards);
     markCurrent();
     for (const node of el.cards.querySelectorAll(".card[data-img]")) paint(node, node.dataset.img);
   }
@@ -118,21 +122,26 @@ export function createHome(ctx) {
     if (c) node.style.setProperty("--c", c);
   }
 
+  // otherwise everything would pop in again whenever the home screen comes back
+  const entered = (node) => setTimeout(() => node.classList.remove("is-entering"), 1400);
+
   function setRecent(items) {
     const seen = new Set();
     const list = items.filter((i) => i.track?.uri && !seen.has(i.track.uri) && seen.add(i.track.uri)).slice(0, 12);
     recentContext = new Map(list.map((i) => [i.track.uri, i.context]));
+    el.shelf.classList.toggle("is-entering", el.recent.hidden);
     el.recent.hidden = !list.length;
     el.shelf.innerHTML = list
-      .map(({ track: t }) => {
+      .map(({ track: t }, i) => {
         const img = pickImage(t.album?.images || t.images || t.show?.images, 300);
-        return `<button class="tile" data-uri="${esc(t.uri)}">
+        return `<button class="tile" data-uri="${esc(t.uri)}" style="--i:${i}">
           ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}
           <span class="row-title">${esc(t.name)}</span>
           <span class="row-sub">${esc((t.artists || []).map((a) => a.name).join(", ") || t.show?.name)}</span>
         </button>`;
       })
       .join("");
+    entered(el.shelf);
   }
 
   el.cards.addEventListener("click", (e) => {

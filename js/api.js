@@ -81,7 +81,8 @@ export function createSpotifyApi() {
     devices: () => request("GET", "/me/player/devices"),
     transfer: (deviceId, play) => request("PUT", "/me/player", { body: { device_ids: [deviceId], play } }),
     queue: () => request("GET", "/me/player/queue"),
-    recent: () => request("GET", "/me/player/recently-played", { query: { limit: 30 } }),
+    recent: () => request("GET", "/me/player/recently-played", { query: { limit: 50 } }),
+    top: (type, range) => request("GET", `/me/top/${type}`, { query: { time_range: range, limit: 10 } }),
     addToQueue: (uri, deviceId) => request("POST", "/me/player/queue", { query: { uri, device_id: deviceId } }),
 
     // Library

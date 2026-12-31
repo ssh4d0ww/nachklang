@@ -126,6 +126,7 @@ export function createLibrary(ctx) {
       return;
     }
     if (view.kind === "search") return renderSearch(view, t);
+    if (view.kind === "stats") return renderStats(view, t);
     return renderDetail(view, t);
   }
 
@@ -237,6 +238,22 @@ export function createLibrary(ctx) {
       ${section("Playlists", playlists.slice(0, 6).map(playlistRow).join(""))}
     </ul>`;
     ctx.highlight();
+  }
+
+  async function renderStats(view, t) {
+    const paint = (html) => {
+      if (!done(t)) root.innerHTML = `${backBar()}<div class="stats">${html}</div>`;
+    };
+    try {
+      await ctx.renderStats(view, paint);
+      if (!done(t)) ctx.highlight();
+    } catch (e) {
+      paint(`<p class="list-empty">${esc(e.message)}</p>`);
+    }
+  }
+
+  function openStats() {
+    if (top()?.kind !== "stats") push({ kind: "stats", title: "Your listening" });
   }
 
   async function renderDetail(view, t) {
@@ -381,7 +398,10 @@ const p = view.preview || {};
     const tracks = view.tracks || [];
     const track = index != null ? tracks[index] : null;
     try {
-      if (view.kind === "search") {
+      if (view.kind === "stats") {
+        // the other favorites follow
+        await ctx.play({ uris: tracks.map((x) => x.uri), offset: { position: index ?? 0 } });
+      } else if (view.kind === "search") {
         await ctx.play({ uris: [track.uri] });
       } else if (view.kind === "liked") {
         const user = await getMe();
@@ -434,6 +454,9 @@ const p = view.preview || {};
       }
     } else if (t.dataset.play !== undefined) {
       playFrom(top(), Number(t.dataset.play));
+    } else if (t.dataset.range) {
+      ctx.statsRange(t.dataset.range);
+      render();
     } else if (t.dataset.action === "reconnect") {
       ctx.reconnect();
     } else if (t.dataset.action === "play") {
@@ -478,5 +501,5 @@ const p = view.preview || {};
     input.focus();
   });
 
-  return { show, reset, open, goHome, playEntity };
+  return { show, reset, open, openStats, goHome, playEntity };
 }
