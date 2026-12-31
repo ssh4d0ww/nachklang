@@ -32,12 +32,16 @@ jobs:
           name: Nachklang-Windows
           path: desktop/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+      # a separate debug build that lets the check look inside
+      - name: Build for the check
+        working-directory: desktop
+        run: npx --yes @tauri-apps/cli@2.13.1 build --debug --no-bundle --config check.conf.json
       - name: Start the app and check it
         shell: bash
         run: |
           npm install --no-save --prefix "$RUNNER_TEMP/check" playwright-core@1
           cp desktop/check.mjs "$RUNNER_TEMP/check/"
-          node "$RUNNER_TEMP/check/check.mjs" desktop/target/release/nachklang.exe "$RUNNER_TEMP/check"
+          node "$RUNNER_TEMP/check/check.mjs" desktop/target/debug/nachklang.exe "$RUNNER_TEMP/check"
       - uses: actions/upload-artifact@v5
         if: always()
         with:

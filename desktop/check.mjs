@@ -1,14 +1,11 @@
-// Starts the built app and looks inside: does the page load, does the demo
+// Starts the app (built with check.conf.json) and looks inside: does the page load, does the demo
 // run, and can the web view play Spotify's protected music (Widevine)?
 // Usage: node check.mjs <nachklang.exe> <output folder>
 import { execFileSync, spawn } from "node:child_process";
 import { chromium } from "playwright-core";
 
 const [exe, out] = process.argv.slice(2);
-const app = spawn(exe, {
-  stdio: "inherit",
-  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333" },
-});
+const app = spawn(exe, { stdio: "inherit" });
 app.on("exit", (code) => console.log("app ended with", code));
 
 let browser;
