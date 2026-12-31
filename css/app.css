@@ -2381,7 +2381,16 @@ button.row:active {
   animation: card-flip 320ms ease-in-out;
 }
 
-/* TODO: @keyframes card-flip */
+@keyframes card-flip {
+  /* edge-on: the picture is invisible and gets swapped */
+  50% {
+    rotate: y 90deg;
+  }
+  /* continue from the other side, otherwise it would turn back */
+  50.01% {
+    rotate: y -90deg;
+  }
+}
 
 /* titles come into focus letter by letter */
 .word {
