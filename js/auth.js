@@ -3,6 +3,7 @@
 // "code_verifier" proves that the request came from us.
 import { CONFIG } from "./config.js";
 import { store } from "./store.js";
+import { isDesktop, listenForLogin, waitForLogin } from "./desktop.js";
 
 const KEYS = {
   token: "nk.token",
@@ -77,7 +78,7 @@ async function sha256(text) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", data));
 }
 
-export async function buildLoginUrl() {
+async function buildLoginUrl(redirectUri, scopes) {
   const clientId = getClientId();
   if (!clientId) throw new AuthError("The Spotify Client ID is missing.");
   if (!window.isSecureContext) throw new AuthError("Login only works over https:// or http://127.0.0.1.");
@@ -88,8 +89,8 @@ export async function buildLoginUrl() {
   const params = new URLSearchParams({
     client_id: clientId,
     response_type: "code",
-    redirect_uri: CONFIG.redirectUri,
-    scope: CONFIG.scopes.join(" "),
+    redirect_uri: redirectUri,
+    scope: scopes.join(" "),
     code_challenge_method: "S256",
     code_challenge: base64url(await sha256(verifier)),
     state,
@@ -97,8 +98,24 @@ export async function buildLoginUrl() {
   return `${AUTH_URL}?${params}`;
 }
 
-export async function login() {
-  location.assign(await buildLoginUrl());
+// speaker = true: also ask for the permission to play music itself.
+// In the browser this leaves the page (handleRedirect() continues), in the
+// desktop app it resolves with true once the login is complete.
+export async function login({ speaker = false } = {}) {
+  const scopes = speaker ? [...CONFIG.scopes, ...CONFIG.speakerScopes] : CONFIG.scopes;
+  if (!isDesktop) {
+    location.assign(await buildLoginUrl(CONFIG.redirectUri, scopes));
+    return false;
+  }
+  try {
+    const redirectUri = `http://127.0.0.1:${await listenForLogin()}/`;
+    const query = await waitForLogin(await buildLoginUrl(redirectUri, scopes));
+    await completeLogin(new URLSearchParams(query), redirectUri);
+    return true;
+  } catch (e) {
+    // errors from the Rust side arrive as plain text
+    throw e instanceof Error ? e : new AuthError(String(e));
+  }
 }
 
 // After login Spotify sends us back with ?code=...
@@ -109,7 +126,11 @@ export async function handleRedirect() {
 
   // clean up the URL so a reload does not send the code again
   history.replaceState(null, "", CONFIG.redirectUri);
+  await completeLogin(params, CONFIG.redirectUri);
+  return true;
+}
 
+async function completeLogin(params, redirectUri) {
   if (params.has("error")) {
     const err = params.get("error");
     throw new AuthError(err === "access_denied" ? "Login cancelled." : `Spotify says: ${err}`);
@@ -127,14 +148,13 @@ export async function handleRedirect() {
     body: new URLSearchParams({
       grant_type: "authorization_code",
       code: params.get("code"),
-      redirect_uri: CONFIG.redirectUri,
+      redirect_uri: redirectUri,
       client_id: getClientId(),
       code_verifier: verifier,
     }),
   });
   if (!res.ok) throw new AuthError(await describeTokenError(res));
   saveToken(await res.json());
-  return true;
 }
 
 let refreshing = null;
@@ -164,7 +184,7 @@ async function refresh() {
 // force = true: refresh even if it still looks valid (e.g. after a 401)
 export async function getAccessToken(force = false) {
   const token = readToken();
-  if (!token) throw new AuthError("Nicht verbunden.");
+  if (!token) throw new AuthError("Not connected.");
   if (!force && Date.now() < token.expires) return token.access;
   // concurrent requests share a single refresh
   refreshing ??= refresh().finally(() => (refreshing = null));

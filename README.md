@@ -38,6 +38,22 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 - **Demo mode:** fully usable without a Spotify account
 - **Responsive:** bottom sheets on phones, a sidebar with library and queue on large screens
 
+## Desktop app
+
+`desktop/` wraps the same web app into a small Windows program using [Tauri](https://tauri.app): own window, tray icon, autostart, login through the system browser. It can also play the music itself with Spotify's official Web Playback SDK and then shows up as a device called “Nachklang”.
+
+GitHub Actions builds the installer (Actions → Desktop app → latest run → Artifacts). It is not signed, so Windows warns on first start.
+
+Build it yourself (needs Rust and Node):
+
+```
+node desktop/prepare.mjs
+cd desktop
+npx @tauri-apps/cli build
+```
+
+For the login, register `http://127.0.0.1:8080/` as a Redirect URI (the port does not matter) and tick **Web Playback SDK** next to Web API in the Spotify dashboard.
+
 ## Tech
 
 | Area | Approach |
@@ -84,6 +100,9 @@ js/motion.js          flying covers, card flip, title animation, on/off switch
 js/beat.js            tapped tempo and the pulsing cover
 js/color.js           base and accent color from the cover
 js/icons.js           custom line icons
+js/speaker.js         playing on this device (Web Playback SDK)
+js/desktop.js         window buttons, tray and login in the desktop app
+desktop/              Tauri shell for the desktop app
 js/store.js           storage with a fallback when localStorage is blocked
 js/config.js          Client ID, Redirect URI, scopes
 sw.js                 service worker
@@ -111,7 +130,7 @@ python -m http.server 8080 --bind 127.0.0.1
 - Tracks in the queue can't be jumped to or removed; there is no endpoint for that.
 - Some devices, such as iPhones, don't allow remote volume control.
 - When iOS fully suspends the Spotify app after a long pause, nothing can wake it remotely; open Spotify briefly and resume from Nachklang.
-- Nachklang does not play audio itself; it is the remote.
+- Playing music in Nachklang itself needs Spotify Premium and a browser with Widevine. Everywhere else it is the remote for the Spotify app.
 
 ## Ideas
 

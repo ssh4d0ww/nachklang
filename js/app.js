@@ -9,6 +9,8 @@ import { icon, deviceIcon, hydrateIcons } from "./icons.js";
 import { createLibrary } from "./library.js";
 import { createHome } from "./home.js";
 import { createBeat } from "./beat.js";
+import { autostart, isDesktop, keepInTray, setupDesktop } from "./desktop.js";
+import { createSpeaker, setSpeakerWanted, speakerWanted } from "./speaker.js";
 import { applyMotion, FLIP_MS, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -89,7 +91,7 @@ const library = createLibrary({
   },
   highlight: () => highlight(),
   needsReconnect: () => api?.kind === "spotify" && auth.missingScopes(["playlist-read-private"]).length > 0,
-  reconnect: () => auth.login().catch((e) => toast(e.message, 3500)),
+  reconnect: () => connect(),
   toast: (t) => toast(t),
   handleError: (e) => handleError(e),
   overview: (data) => home.setLibrary(data),
@@ -137,6 +139,7 @@ async function init() {
   applyMotion();
   hydrateIcons();
   bindEvents();
+  setupDesktop({ toggle: () => togglePlay(), next: () => skip(1), previous: () => skip(-1) });
   registerServiceWorker();
 
   try {
@@ -158,6 +161,7 @@ async function init() {
 
 function showLogin() {
   stopPolling();
+  speaker.stop();
   api = null;
   el.player.hidden = true;
   el.login.hidden = false;
@@ -179,6 +183,58 @@ function startSpotify() {
   store.set(MODE_KEY, "spotify");
   enterPlayer();
 }
+
+// log in to Spotify; the browser leaves the page here, the desktop app stays
+async function connect() {
+  try {
+    if (isDesktop) toast("Continue in your browser…", 4000);
+    if (await auth.login({ speaker: speakerWanted() })) {
+      toast("Connected to Spotify");
+      startSpotify();
+    }
+  } catch (e) {
+    toast(e.message, 4000);
+  }
+}
+
+// ------------------------------------------------------------------
+// Playing on this device
+// ------------------------------------------------------------------
+
+const speaker = createSpeaker({
+  onChange: (s) => {
+    $("#speaker-status").textContent = s.message;
+    if (s.state === "ready") refresh();
+  },
+  // faster than waiting for the next poll
+  onState: () => {
+    if (Date.now() > quietUntil) refresh();
+  },
+});
+
+const speakerAllowed = () => auth.missingScopes(CONFIG.speakerScopes).length === 0;
+
+function updateSpeaker() {
+  const spotify = api?.kind === "spotify";
+  const on = spotify && speakerWanted();
+  $("#btn-speaker").hidden = !spotify;
+  $("#btn-speaker").setAttribute("aria-checked", String(on));
+  if (on && speakerAllowed()) speaker.start();
+  else {
+    speaker.stop();
+    if (on) $("#speaker-status").textContent = "Log in again to allow it";
+  }
+}
+
+async function toggleSpeaker() {
+  const on = !speakerWanted();
+  setSpeakerWanted(on);
+  updateSpeaker();
+  if (on && !speakerAllowed()) connect();
+}
+
+// where to play when nothing is active
+const fallbackDevice = (list) => list.find((d) => d.is_active) || list.find((d) => d.id === speaker.status().id) || null;
 
 function startDemo() {
   api = createDemoApi();
@@ -206,6 +262,7 @@ function enterPlayer() {
   render();
   refresh();
   startPolling();
+  updateSpeaker();
   library.show(); // also fills the home screen
   if (wide.matches && tab !== "library") showTab(tab);
   loadRecent();
@@ -624,7 +681,7 @@ async function resume(targetId) {
     let id = targetId;
     if (!id) {
       const list = (await api.devices())?.devices || [];
-      const dev = list.find((d) => d.id === s.device?.id) || list.find((d) => d.is_active) || (list.length === 1 ? list[0] : null);
+      const dev = list.find((d) => d.id === s.device?.id) || fallbackDevice(list) || (list.length === 1 ? list[0] : null);
       if (!dev) {
         openDevices({ resume: true });
         if (!list.length) toast("No device reachable. Open Spotify briefly, then try again.", 3500);
@@ -954,7 +1011,7 @@ async function playBody(body) {
   let id = deviceId();
   if (!id) {
     const d = await api.devices();
-    const target = d?.devices?.find((x) => x.is_active) || d?.devices?.[0];
+    const target = fallbackDevice(d?.devices || []) || d?.devices?.[0];
     if (!target) throw Object.assign(new Error("No device found. Open Spotify on a device."), { status: 404 });
     id = target.id;
   }
@@ -1191,11 +1248,7 @@ function bindEvents() {
       toast("Please enter your Client ID first.");
       return;
     }
-    try {
-      await auth.login();
-    } catch (e) {
-      toast(e.message, 3500);
-    }
+    connect();
   });
   $("#btn-demo").addEventListener("click", startDemo);
   $("#copy-redirect").addEventListener("click", async () => {
@@ -1244,6 +1297,25 @@ function bindEvents() {
     setMotion(!motionOn());
     paintMotion();
   });
+  $("#btn-speaker").addEventListener("click", toggleSpeaker);
+  document.addEventListener("pointerdown", () => speaker.unlock());
+  if (isDesktop) {
+    for (const [sel, option] of [["#btn-tray", keepInTray], ["#btn-autostart", autostart]]) {
+      const b = $(sel);
+      const paint = (on) => b.setAttribute("aria-checked", String(on));
+      b.hidden = false;
+      option.get().then(paint).catch(() => (b.hidden = true));
+      b.addEventListener("click", async () => {
+        const on = b.getAttribute("aria-checked") !== "true";
+        try {
+          await option.set(on);
+          paint(on);
+        } catch (e) {
+          toast(String(e?.message || e), 3500);
+        }
+      });
+    }
+  }
   $("#btn-reload").addEventListener("click", () => location.reload());
   el.logout.addEventListener("click", () => {
     closeSheet();
@@ -1298,7 +1370,7 @@ function bindEvents() {
 
 function registerServiceWorker() {
   try {
-    if (!("serviceWorker" in navigator) || !window.isSecureContext || embedded) return;
+    if (!("serviceWorker" in navigator) || !window.isSecureContext || embedded || isDesktop) return;
     // when a new version takes over: reload once so all files match
     const hadController = !!navigator.serviceWorker.controller;
     let reloaded = false;

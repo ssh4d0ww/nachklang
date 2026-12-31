@@ -29,7 +29,7 @@
       <div class="login-card">
         <div class="app-mark"><i data-icon="logo"></i></div>
         <h1>Nachklang</h1>
-        <p class="lead">Your Spotify remote in the Liner look. The music keeps playing in Spotify, you control it from here.</p>
+        <p class="lead">Your Spotify with a look of its own. Browse, play and control your music from here.</p>
 
         <div id="client-setup" class="client-setup" hidden>
           <label for="client-id">Spotify Client ID</label>
@@ -233,6 +233,9 @@
     </div>
     <div class="menu-list">
       <button class="menu-item menu-switch" id="btn-motion" role="switch" aria-checked="true"><span>Animations</span><span class="switch"></span></button>
+      <button class="menu-item menu-switch" id="btn-speaker" role="switch" aria-checked="false" hidden><span>Play on this device<small id="speaker-status">Off</small></span><span class="switch"></span></button>
+      <button class="menu-item menu-switch" id="btn-tray" role="switch" aria-checked="false" hidden><span>Keep running in the tray<small>Closing the window only hides it</small></span><span class="switch"></span></button>
+      <button class="menu-item menu-switch" id="btn-autostart" role="switch" aria-checked="false" hidden><span>Start with Windows</span><span class="switch"></span></button>
       <button class="menu-item" id="btn-reload">Reload</button>
       <button class="menu-item danger" id="btn-logout">Log out</button>
     </div>

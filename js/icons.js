@@ -23,6 +23,8 @@ const ICONS = {
   search: `<g ${S}><circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.6 15.6 4.4 4.4"/></g>`,
   back: `<path ${S} d="M14.5 5.5 8 12l6.5 6.5"/>`,
   chevron: `<path ${S} d="m9.5 6 6 6-6 6"/>`,
+  winMin: `<path ${S} d="M6.5 12h11"/>`,
+  winMax: `<rect ${S} x="6.8" y="6.8" width="10.4" height="10.4" rx="2"/>`,
   pulse: `<path ${S} d="M3.5 12.5h4l2.2-6 4 11.5 2.3-5.5h4.5"/>`,
   home: `<path ${S} d="M4.5 11 12 4.8 19.5 11v7a1.6 1.6 0 0 1-1.6 1.6h-3.4v-5.2h-5v5.2H6.1A1.6 1.6 0 0 1 4.5 18z"/>`,
   down: `<path ${S} d="m6 9.5 6 6 6-6"/>`,
