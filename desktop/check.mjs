@@ -1,7 +1,7 @@
 // Starts the built app and looks inside: does the page load, does the demo
 // run, and can the web view play Spotify's protected music (Widevine)?
 // Usage: node check.mjs <nachklang.exe> <output folder>
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chromium } from "playwright-core";
 
 const [exe, out] = process.argv.slice(2);
@@ -16,7 +16,14 @@ for (let i = 0; i < 40 && !browser; i++) {
   await new Promise((r) => setTimeout(r, 1000));
   browser = await chromium.connectOverCDP("http://127.0.0.1:9333").catch(() => null);
 }
-if (!browser) throw new Error("The app did not start.");
+if (!browser) {
+  // show what is going on on the build machine
+  const ps = (script) => console.log(execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }));
+  ps("Get-CimInstance Win32_Process -Filter \"Name='nachklang.exe' or Name='msedgewebview2.exe'\" | ForEach-Object { $_.CommandLine.Substring(0, [Math]::Min(900, $_.CommandLine.Length)) }");
+  ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${out.replace(/\\/g, "/")}/desktop.png')`);
+  app.kill();
+  throw new Error("Could not look inside the app.");
+}
 
 const page = browser.contexts()[0].pages()[0];
 const errors = [];
