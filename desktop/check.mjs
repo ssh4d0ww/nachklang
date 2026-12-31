@@ -72,6 +72,6 @@ await page.click("#btn-stats");
 await page.waitForTimeout(1500);
 console.log("stats:", await page.locator(".st-songs li").count(), "songs");
 console.log("page errors:", errors);
-const ok = (await page.isVisible("#home")) && sdk === "loaded" && !errors.length;
+const ok = (await page.locator(".st-songs li").count()) > 0 && sdk === "loaded" && !errors.length;
 app.kill();
 process.exit(ok ? 0 : 1);
