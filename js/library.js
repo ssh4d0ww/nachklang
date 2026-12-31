@@ -3,6 +3,7 @@
 // in the main area; they live on a stack and "Back" pops the top one. An empty
 // stack means the home screen is showing.
 import { icon } from "./icons.js";
+import { fly, landed } from "./motion.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -71,8 +72,26 @@ export function createLibrary(ctx) {
     listToken++;
   }
 
-  function open(kind, id) {
-    push({ kind, id, meta: kind === "playlist" ? findPlaylist(id) : null });
+  // `source` is the clicked row or card: its cover flies into the new view
+  function open(kind, id, source, fresh = false) {
+    const cover = source?.querySelector("img, .thumb");
+    const view = {
+      kind, id, meta: kind === "playlist" ? findPlaylist(id) : null,
+      preview: { image: cover?.currentSrc || "", title: source?.querySelector(".row-title")?.textContent || "" },
+    };
+    fly(cover, () => {
+      if (fresh) stack = [];
+      push(view);
+    }, () => root.querySelector(".detail-cover"));
+  }
+
+  function back() {
+    const view = top();
+    fly(root.querySelector(".detail-cover"), () => {
+      stack.pop();
+      if (stack.length) render();
+      else goHome();
+    }, () => (stack.length ? root.querySelector(`[data-open="${CSS.escape(`${view.kind}:${view.id}`)}"] img`) : ctx.cardCover(view.kind, view.id)));
   }
 
   // back to the home screen
@@ -222,19 +241,17 @@ export function createLibrary(ctx) {
 
   async function renderDetail(view, t) {
     if (!view.loaded) {
-      root.innerHTML = `${backBar()}<div class="detail-head skeleton"><span class="thumb detail-cover"></span><div class="detail-text"><div class="bar" style="width:70%"></div><div class="bar" style="width:40%"></div></div></div><ul class="track-list">${skeleton(5)}</ul>`;
+const p = view.preview || {};
+      root.innerHTML = `${backBar()}<div class="detail-head">${detailCover(view, p.image)}<div class="detail-text"><h3>${esc(p.title)}</h3></div></div><ul class="track-list">${skeleton(5)}</ul>`;
       try {
         await loadDetail(view);
       } catch (e) {
         if (!done(t)) root.innerHTML = `${backBar()}<p class="list-empty">${esc(e.message)}</p>`;
         return;
       }
+      await landed(); // don't replace the cover while it is still flying
       if (done(t)) return;
     }
-    const round = view.kind === "artist";
-    const cover = view.kind === "liked"
-      ? `<span class="thumb detail-cover liked-thumb">${icon("heartFilled")}</span>`
-      : view.image ? `<img class="detail-cover${round ? " round" : ""}" src="${esc(view.image)}" alt="">` : `<span class="thumb detail-cover${round ? " round" : ""}"></span>`;
     const list = view.kind === "artist"
       ? `<li class="list-label">Albums &amp; singles</li>${view.albums.length ? view.albums.map(albumRow).join("") : `<li class="list-empty small">No albums found.</li>`}`
       : view.tracks.length
@@ -242,7 +259,7 @@ export function createLibrary(ctx) {
         : view.notice ? "" : `<li class="list-empty small">Nothing in here yet.</li>`;
     root.innerHTML = `${backBar()}
       <div class="detail-head">
-        ${cover}
+        ${detailCover(view, view.image)}
         <div class="detail-text">
           <div class="detail-kind">${esc(view.label)}</div>
           <h3>${esc(view.title)}</h3>
@@ -258,6 +275,15 @@ export function createLibrary(ctx) {
         ${view.next ? `<li><button class="more-btn" data-more="detail">Load more</button></li>` : ""}
       </ul>`;
     ctx.highlight();
+  }
+
+  function detailCover(view, image) {
+    if (view.kind === "liked") return `<span class="thumb detail-cover liked-thumb">${icon("heartFilled")}</span>`;
+    const round = view.kind === "artist" ? " round" : "";
+    if (!image) return `<span class="thumb detail-cover${round}"></span>`;
+    // the small picture stays visible until the large one has loaded
+    const small = view.preview?.image ? ` style="background-image:url('${esc(view.preview.image)}')"` : "";
+    return `<img class="detail-cover${round}" src="${esc(image)}" alt=""${small}>`;
   }
 
   function backBar() {
@@ -393,14 +419,11 @@ export function createLibrary(ctx) {
     const t = e.target.closest("button");
     if (!t) return;
     if (t.matches("[data-back]")) {
-      stack.pop();
-      if (!stack.length) goHome();
-      else render();
+      back();
     } else if (t.dataset.open) {
       const [kind, id] = t.dataset.open.split(":");
       // from the sidebar: start a fresh path instead of stacking endlessly
-      if (list.contains(t)) stack = [];
-      open(kind, id);
+      open(kind, id, t, list.contains(t));
     } else if (t.dataset.queue) {
       try {
         await ctx.api().addToQueue(t.dataset.queue, ctx.deviceId());

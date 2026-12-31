@@ -25,6 +25,8 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 - **Home:** a greeting for the time of day with the current track, library cards in the colors of their own covers, and recently played tracks
 - **Player bar:** always at hand; click the track to open the full player
 - **Player:** large cover, play/pause, previous/next, seek by dragging, shuffle, repeat (off / all / one), volume
+- **Motion:** covers fly between cards, playlists and the player, titles come into focus letter by letter, buttons spring back. Follows the system setting for reduced motion, with its own switch in the menu
+- **Heartbeat:** tap along with a track once and its cover pulses to the beat from then on
 - **Swipe:** swipe the cover left for the next track, right for the previous one
 - **Pause and resume:** after pausing, the last track stays on screen and resumes at the same position, even when Spotify has gone idle
 - **Library:** browse and play Liked Songs, your playlists and saved albums, including shuffle
@@ -64,6 +66,8 @@ flowchart LR
 - **Resuming after a pause:** on iPhone, Spotify reports “nothing active” shortly after pausing. Nachklang remembers the last track, position and context and resumes on the same device; if that device is asleep, it offers the device picker and a link to open Spotify.
 - **iOS details:** safe areas (notch, home indicator), separate storage for Safari and home screen apps, and a fallback for the empty strip iOS 26 leaves at the bottom of web apps.
 
+- **Tapped tempo:** new Spotify apps get no tempo data from the API. `beat.js` fits a beat grid through your taps (least squares) and follows the reported track position smoothly, so the pulse stays even between polls.
+
 ## Project structure
 
 ```
@@ -75,6 +79,8 @@ js/library.js         library, playlists, albums, artists, search
 js/api.js             Spotify Web API (only the endpoints needed)
 js/auth.js            PKCE login, storing and refreshing tokens
 js/demo.js            simulation for demo mode
+js/motion.js          flying covers, card flip, title animation, on/off switch
+js/beat.js            tapped tempo and the pulsing cover
 js/color.js           base and accent color from the cover
 js/icons.js           custom line icons
 js/store.js           storage with a fallback when localStorage is blocked
@@ -109,7 +115,7 @@ python -m http.server 8080 --bind 127.0.0.1
 ## Ideas
 
 - TypeScript and automated tests (e.g. Vitest), checks with GitHub Actions
-- Lyrics view and animations when the track changes
+- Lyrics view, a cinema mode with different scenes
 - More gestures, e.g. long-press a track for more options
 
 ---

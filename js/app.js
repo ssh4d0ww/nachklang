@@ -8,6 +8,8 @@ import { coverTint, vivid } from "./color.js";
 import { icon, deviceIcon, hydrateIcons } from "./icons.js";
 import { createLibrary } from "./library.js";
 import { createHome } from "./home.js";
+import { createBeat } from "./beat.js";
+import { applyMotion, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -91,16 +93,19 @@ const library = createLibrary({
   handleError: (e) => handleError(e),
   overview: (data) => home.setLibrary(data),
   scroller: () => scroller(),
+  cardCover: (kind, id) => home.cardCover(kind, id),
   viewChanged: (open) => showPage(open),
 });
 
 const home = createHome({
-  open: (kind, id) => library.open(kind, id),
+  open: (kind, id, source) => library.open(kind, id, source),
   playEntity: (kind, id, shuffle) => library.playEntity(kind, id, shuffle),
   playRecent: (uri, context) => playFromList(uri, context),
   togglePlay: () => togglePlay(),
-  openPlayer: () => openPlayer(),
+  openPlayer: (from) => openPlayer(from),
 });
+
+const beat = createBeat({ button: $("#beat"), label: $("#beat-label"), clear: $("#beat-clear"), cover: el.cover, glow: $("#cover-glow") });
 const embedded = (() => {
   try {
     return window.self !== window.top;
@@ -128,6 +133,7 @@ let lastSecond = -1;
 // ------------------------------------------------------------------
 
 async function init() {
+  applyMotion();
   hydrateIcons();
   bindEvents();
   registerServiceWorker();
@@ -176,8 +182,8 @@ function startSpotify() {
 function startDemo() {
   api = createDemoApi();
   store.set(MODE_KEY, "demo");
-  enterPlayer();
   toast("Demo: music and devices are simulated");
+  enterPlayer();
 }
 
 function enterPlayer() {
@@ -192,8 +198,10 @@ function enterPlayer() {
   library.reset();
   home.reset();
   recentAt = 0;
-  closePlayer();
+  showPlayer(false);
   showPage(false);
+  paintMotion();
+  if (!motionOn() && !motionChosen()) toast("Animations are off in your system settings. You can turn them on in the menu.", 6000);
   render();
   refresh();
   startPolling();
@@ -398,13 +406,13 @@ function render() {
   root.classList.toggle("is-inactive", !!s?.inactive);
 
   if (hasTrack) {
-    el.title.textContent = s.name;
+    setTitle(el.title, s.name);
     el.artist.textContent = s.artists;
     if (el.cover.dataset.src !== s.cover) setCover(s.cover);
     el.tDur.textContent = el.dockDur.textContent = fmt(s.duration);
     document.title = `${s.name} · ${s.artists}`;
   } else {
-    el.title.textContent = "Nothing playing";
+    setTitle(el.title, "Nothing playing");
     el.artist.textContent = s?.device ? `Ready on ${s.device.name}` : "Start Spotify or pick a device.";
     setCover("");
     el.tDur.textContent = el.dockDur.textContent = "0:00";
@@ -413,7 +421,8 @@ function render() {
     document.title = "Nachklang";
   }
 
-  el.dockTitle.textContent = el.title.textContent;
+  el.dockTitle.textContent = hasTrack ? s.name : "Nothing playing";
+  beat.setTrack(hasTrack ? s.id : null);
   el.dockArtist.textContent = el.artist.textContent;
   home.setState(s);
 
@@ -447,12 +456,13 @@ function setCover(url) {
     el.dockImg.removeAttribute("src");
     return;
   }
-  el.cover.classList.remove("is-loaded");
   const img = new Image();
   img.onload = () => {
     if (el.cover.dataset.src !== url) return;
-    el.cover.src = url;
-    el.dockImg.src = url;
+    // swiped covers slide in from the side, all others flip over like a card
+    if (swipeEnter) el.cover.src = url;
+    else flipTo(el.cover, url);
+    flipTo(el.dockImg, url);
     el.cover.classList.add("is-loaded");
     coverEnter();
   };
@@ -519,6 +529,7 @@ function setBackdrop(url) {
 function tick() {
   requestAnimationFrame(tick);
   if (!state?.id) return;
+  beat.frame(currentPosition(), { playing: state.playing, visible: el.player.classList.contains("np-open") });
   const pos = seekMs ?? currentPosition();
   const ratio = state.duration ? Math.min(1, pos / state.duration) : 0;
   el.fill.style.transform = el.dockFill.style.transform = `scaleX(${ratio})`;
@@ -990,18 +1001,25 @@ function showPage(open) {
   if (open && !el.home.hidden) homeScroll = scroller().scrollTop;
   el.home.hidden = open;
   el.page.hidden = !open;
-  if (open) closePlayer();
+  if (open) showPlayer(false);
   if (!wide.matches) closeSheet();
   scroller().scrollTop = open ? 0 : homeScroll;
 }
 
-function openPlayer() {
-  el.player.classList.add("np-open");
-  $("#btn-collapse").focus({ preventScroll: true });
+const showPlayer = (open) => el.player.classList.toggle("np-open", open);
+
+// the cover flies from the dock (or the home screen) into the player and back
+function openPlayer(from) {
+  fly(from?.getAttribute("src") ? from : null, () => showPlayer(true), () => el.cover);
 }
 
 function closePlayer() {
-  el.player.classList.remove("np-open");
+  if (!el.player.classList.contains("np-open")) return;
+  fly(state?.id ? el.cover : null, () => showPlayer(false), () => el.dockImg);
+}
+
+function paintMotion() {
+  $("#btn-motion").setAttribute("aria-checked", String(motionOn()));
 }
 
 let recentAt = 0;
@@ -1158,11 +1176,11 @@ function bindEvents() {
   el.dockPlay.addEventListener("click", togglePlay);
   $("#dock-next").addEventListener("click", () => skip(1));
   $("#dock-prev").addEventListener("click", () => skip(-1));
-  $("#dock-open").addEventListener("click", openPlayer);
+  $("#dock-open").addEventListener("click", () => openPlayer(el.dockImg));
   $("#dock-device").addEventListener("click", () => openDevices());
   $("#btn-collapse").addEventListener("click", closePlayer);
   $("#btn-home").addEventListener("click", () => {
-    closePlayer();
+    showPlayer(false);
     library.goHome();
     scroller().scrollTop = 0;
   });
@@ -1180,6 +1198,10 @@ function bindEvents() {
     showTab("library");
   });
   $("#btn-menu").addEventListener("click", () => openSheet(el.menu));
+  $("#btn-motion").addEventListener("click", () => {
+    setMotion(!motionOn());
+    paintMotion();
+  });
   $("#btn-reload").addEventListener("click", () => location.reload());
   el.logout.addEventListener("click", () => {
     closeSheet();

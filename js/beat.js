@@ -1,0 +1,139 @@
+// Heartbeat of the large cover. Spotify does not tell apps the tempo, so you
+// tap along once per track and Nachklang remembers it. Without a tapped tempo
+// the cover just breathes slowly.
+import { store } from "./store.js";
+import { motionOn } from "./motion.js";
+
+const KEY = "nk.beats"; // { trackId: [bpm, offset in ms] }
+const MIN_TAPS = 4;
+const MAX_TRACKS = 500;
+
+function load() {
+  try {
+    return JSON.parse(store.get(KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+const mod = (a, n) => ((a % n) + n) % n;
+
+// Best fitting beat grid through all taps (least squares). Tapping is
+// imprecise, so the result gets better with every tap.
+export function fitBeat(taps) {
+  if (taps.length < MIN_TAPS) return null;
+  const gaps = taps.slice(1).map((t, i) => t - taps[i]).sort((a, b) => a - b);
+  const typical = gaps[Math.floor(gaps.length / 2)];
+  // a missed tap counts as two beats
+  let n = 0;
+  const idx = taps.map((t, i) => (i ? (n += Math.max(1, Math.round((t - taps[i - 1]) / typical))) : 0));
+  const mx = idx.reduce((a, b) => a + b) / idx.length;
+  const my = taps.reduce((a, b) => a + b) / taps.length;
+  let num = 0;
+  let den = 0;
+  idx.forEach((x, i) => {
+    num += (x - mx) * (taps[i] - my);
+    den += (x - mx) ** 2;
+  });
+  let bpm = 60000 / (num / den);
+  if (!(bpm >= 40 && bpm <= 260)) return null;
+  // most tracks have a whole number of beats per minute
+  const whole = Math.round(bpm);
+  bpm = Math.abs(bpm - whole) < Math.max(0.15, 6 / taps.length ** 1.5) ? whole : Math.round(bpm * 10) / 10;
+  const period = 60000 / bpm;
+  return { bpm, offset: mod(my - mx * period, period) };
+}
+
+export function createBeat({ button, label, clear, cover, glow }) {
+  let beats = load();
+  let id = null;
+  let clock = 0; // own, smooth copy of the track position
+  let last = 0;
+  let taps = [];
+  let resting = true;
+
+  const known = () => (id && beats[id] ? { bpm: beats[id][0], offset: beats[id][1] } : null);
+
+  function save() {
+    const keys = Object.keys(beats);
+    if (keys.length > MAX_TRACKS) delete beats[keys[0]];
+    try {
+      store.set(KEY, JSON.stringify(beats));
+    } catch {
+      /* storage full: the beat then only lasts until the page closes */
+    }
+  }
+
+  function paint() {
+    const b = known();
+    const left = MIN_TAPS - taps.length;
+    label.textContent = taps.length && left > 0 ? `Keep tapping: ${left}` : b ? `${b.bpm} BPM` : "Tap the beat";
+    clear.hidden = !b;
+  }
+
+  function setTrack(next) {
+    if (next === id) return;
+    id = next;
+    taps = [];
+    button.disabled = !id;
+    paint();
+  }
+
+  function tap() {
+    if (!id) return;
+    if (taps.length && clock - taps[taps.length - 1] > 2500) taps = [];
+    // jumped back in the track
+    if (taps.length && clock <= taps[taps.length - 1]) taps = [];
+    taps.push(clock);
+    const fit = fitBeat(taps);
+    if (fit) {
+      delete beats[id]; // move to the end, the oldest entries go first
+      beats[id] = [fit.bpm, Math.round(fit.offset)];
+      save();
+    }
+    paint();
+    if (motionOn()) button.animate([{ transform: "scale(0.94)" }, { transform: "scale(1)" }], { duration: 180, easing: "ease-out" });
+  }
+
+  function rest() {
+    if (resting) return;
+    resting = true;
+    cover.style.scale = "";
+    glow.style.opacity = "";
+  }
+
+  // called every frame while the app is open
+  function frame(position, { playing, visible }) {
+    const now = performance.now();
+    if (playing) clock += now - last;
+    last = now;
+    // Reported positions jump around a little. Follow them slowly so the
+    // beat stays even, but jump along when the user seeks.
+    const drift = position - clock;
+    clock = Math.abs(drift) > 350 || !playing ? position : clock + drift * 0.006;
+    if (!playing || !visible || !motionOn()) return rest();
+    resting = false;
+    const b = known();
+    let hit; // 1 right on the beat, then falling to 0
+    if (b) hit = Math.exp((-5 * mod(clock - b.offset, 60000 / b.bpm)) / (60000 / b.bpm));
+    else hit = (1 + Math.sin(now / 900)) / 2;
+    cover.style.scale = String(1 + hit * (b ? 0.018 : 0.006));
+    glow.style.opacity = String(b ? 0.3 + hit * 0.45 : 0.3 + hit * 0.12);
+  }
+
+  button.addEventListener("pointerdown", (e) => {
+    if (e.button === 0) tap();
+  });
+  // keyboard: clicks without a pointer have detail 0
+  button.addEventListener("click", (e) => {
+    if (e.detail === 0) tap();
+  });
+  clear.addEventListener("click", () => {
+    delete beats[id];
+    taps = [];
+    save();
+    paint();
+  });
+
+  return { setTrack, frame };
+}

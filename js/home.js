@@ -3,11 +3,19 @@
 import { icon } from "./icons.js";
 import { coverTint } from "./color.js";
 import { pickImage } from "./library.js";
+import { flipTo, setTitle } from "./motion.js";
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const MAX_CARDS = 8;
+
+const preload = (url) =>
+  new Promise((resolve) => {
+    const img = new Image();
+    img.onload = img.onerror = resolve;
+    img.src = url;
+  });
 
 export function greeting(hour, name = "") {
   const who = name ? `, ${name}` : "";
@@ -56,13 +64,13 @@ export function createHome(ctx) {
   // called on every render of the player
   function setState(s) {
     const has = !!s?.id;
-    el.title.textContent = has ? s.name : "Nothing playing";
+    setTitle(el.title, has ? s.name : "Nothing playing");
     el.artist.textContent = has ? s.artists : s?.device ? `Ready on ${s.device.name}` : "Start Spotify or pick a device.";
     el.play.textContent = !has ? "Choose device" : s.playing ? "Pause" : "Play";
     const url = has ? s.cover : "";
     if ((el.img.dataset.src || "") !== url) {
       el.img.dataset.src = url;
-      if (url) el.img.src = url;
+      if (url) preload(url).then(() => el.img.dataset.src === url && flipTo(el.img, url));
       else el.img.removeAttribute("src");
     }
     contextUri = s?.contextUri || null;
@@ -131,7 +139,7 @@ export function createHome(ctx) {
     const node = e.target.closest(".card[data-kind]");
     if (!node) return;
     const { kind, id } = node.dataset;
-    if (!e.target.closest(".card-play")) return ctx.open(kind, id);
+    if (!e.target.closest(".card-play")) return ctx.open(kind, id, node);
     if (node.classList.contains("is-current")) return ctx.togglePlay();
     ctx.playEntity(kind, id);
   });
@@ -140,9 +148,15 @@ export function createHome(ctx) {
     if (tile) ctx.playRecent(tile.dataset.uri, recentContext.get(tile.dataset.uri));
   });
   el.play.addEventListener("click", ctx.togglePlay);
-  el.cover.addEventListener("click", ctx.openPlayer);
+  el.cover.addEventListener("click", () => ctx.openPlayer(el.img));
   $("#hero-shuffle").addEventListener("click", () => ctx.playEntity("liked", "", true));
 
+  // where a cover lands when you go back to the home screen
+  function cardCover(kind, id) {
+    const node = [...el.cards.querySelectorAll(".card[data-kind]")].find((c) => c.dataset.kind === kind && c.dataset.id === (id || ""));
+    return node?.querySelector("img, .thumb");
+  }
+
   greet();
-  return { greet, setName, setState, setLibrary, setRecent, reset };
+  return { cardCover, greet, setName, setState, setLibrary, setRecent, reset };
 }

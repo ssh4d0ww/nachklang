@@ -130,6 +130,7 @@
           </header>
 
           <div class="cover-wrap" id="cover-wrap">
+            <div class="cover-glow" id="cover-glow" aria-hidden="true"></div>
             <img id="cover" alt="" draggable="false">
             <div class="cover-empty" id="cover-empty"><i data-icon="logo"></i></div>
           </div>
@@ -167,6 +168,11 @@
             <div class="volume" id="volume-row" hidden>
               <i data-icon="volume"></i>
               <input type="range" id="volume" min="0" max="100" step="1" value="50" aria-label="Volume">
+            </div>
+
+            <div class="beat">
+              <button class="beat-btn" id="beat" title="Tap along with the music"><i data-icon="pulse"></i><span id="beat-label">Tap the beat</span></button>
+              <button class="icon-btn" id="beat-clear" aria-label="Forget this beat" hidden><i data-icon="close"></i></button>
             </div>
           </div>
         </div>
@@ -226,6 +232,7 @@
       <button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button>
     </div>
     <div class="menu-list">
+      <button class="menu-item menu-switch" id="btn-motion" role="switch" aria-checked="true"><span>Animations</span><span class="switch"></span></button>
       <button class="menu-item" id="btn-reload">Reload</button>
       <button class="menu-item danger" id="btn-logout">Log out</button>
     </div>

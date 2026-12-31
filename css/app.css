@@ -25,6 +25,8 @@
   /* color at the very bottom of the background (computed from the cover) */
   --bottom: 11 11 13;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* overshoots a little, like something elastic */
+  --spring: linear(0, 0.35 8%, 0.86 20%, 1.08 31%, 1.11 38%, 1.03 54%, 0.985 68%, 1);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -410,7 +412,9 @@ button:disabled {
 .cover-wrap {
   touch-action: pan-y;
   position: relative;
-  width: 100%;
+  /* smaller on short screens so all controls stay visible */
+  width: min(100%, max(180px, 100dvh - 456px));
+  align-self: center;
   aspect-ratio: 1;
   margin: auto 0;
   padding: 18px 0;
@@ -1634,6 +1638,7 @@ button.row:active {
 }
 
 .card.is-current .eq {
+  position: relative;
   display: flex;
 }
 
@@ -1685,13 +1690,13 @@ button.row:active {
   }
 
   .card-play {
-    position: relative;
+    position: absolute;
+    right: 11px;
     display: grid;
     place-items: center;
     flex: none;
     width: 38px;
     height: 38px;
-    margin-right: 11px;
     border-radius: 50%;
     background: var(--text);
     color: var(--on-primary);
@@ -1716,8 +1721,6 @@ button.row:active {
   }
 
   .card .eq {
-    position: absolute;
-    right: 9px;
     transition: opacity 0.2s;
   }
 
@@ -1802,6 +1805,7 @@ button.row:active {
 }
 
 .page .detail-cover {
+  background-size: cover;
   width: clamp(112px, 18vw, 184px);
   height: auto;
   aspect-ratio: 1;
@@ -1813,6 +1817,8 @@ button.row:active {
 }
 
 .page .detail-text h3 {
+  /* room for descenders, the box clips */
+  padding-bottom: 0.12em;
   font-size: clamp(24px, 3.4vw, 42px);
   letter-spacing: -0.03em;
 }
@@ -1882,6 +1888,7 @@ button.row:active {
 }
 
 .dock-cover img {
+  border-radius: inherit;
   display: block;
   width: 100%;
   height: 100%;
@@ -2039,7 +2046,7 @@ button.row:active {
   }
 
   .cards {
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
 
@@ -2286,11 +2293,238 @@ button.row:active {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
+@media (min-width: 1200px) and (min-height: 560px) {
+  .cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+}
+
+/* ---------------------------------------------------------------
+   Motion
+   --------------------------------------------------------------- */
+
+/* press: quickly down, springy back up */
+.btn,
+.btn-pill,
+.icon-btn,
+.ctl,
+.dock-play,
+.hero-play,
+.hero-btn,
+.beat-btn,
+.card,
+.tile,
+.echo {
+  transition: transform 0.55s var(--spring), background 0.25s, color 0.2s, opacity 0.3s, box-shadow 0.25s;
+}
+
+.btn:active,
+.btn-pill:active,
+.icon-btn:active,
+.ctl:active,
+.dock-play:active,
+.hero-play:active,
+.hero-btn:active,
+.card:active,
+.tile:active,
+.echo:active {
+  transition-duration: 0.09s;
+  transition-timing-function: ease-out;
+}
+
+.icon-btn:active,
+.ctl:active,
+.dock-play:active {
+  transform: scale(0.86);
+}
+
+.hero-play:active,
+.hero-btn:active,
+.btn-pill:active {
+  transform: scale(0.94);
+}
+
+.card:active,
+.tile:active,
+.echo:active {
+  transform: scale(0.965);
+}
+
+.like[aria-pressed="true"] .like-on {
+  animation: pop 0.6s var(--spring);
+}
+
+@media (hover: hover) {
+  .card:hover:not(:active) {
+    transform: translateY(-2px);
+  }
+
+  .tile:hover:not(:active) {
+    transform: translateY(-3px);
+  }
+
+  .dock-play:hover:not(:active),
+  .ctl-play:hover:not(:active) {
+    transform: scale(1.06);
+  }
+}
+
+/* Card flip when the track changes.
+   js/motion.js adds .is-flipping for 320 ms and swaps the picture after 160 ms. */
+.cover-wrap,
+.dock-cover,
+.echo {
+  perspective: 900px;
+}
+
+.is-flipping {
+  animation: card-flip 320ms ease-in-out;
+}
+
+/* TODO: @keyframes card-flip */
+
+/* titles come into focus letter by letter */
+.word {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.letter {
+  display: inline-block;
+  animation: focus-in 0.42s var(--ease) backwards;
+}
+
+@keyframes focus-in {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(0.25em);
+  }
+}
+
+/* covers that fly between views */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(cover) {
+  animation-duration: 0.38s;
+  animation-timing-function: cubic-bezier(0.3, 1.15, 0.4, 1);
+}
+
+::view-transition-old(cover),
+::view-transition-new(cover) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.26s;
+}
+
+/* the browser animates the whole view now, so the views themselves must not */
+.is-flying .np,
+.is-flying .main,
+.is-flying .dock,
+.is-flying .dock-fade,
+.is-flying .home,
+.is-flying .page {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* light behind the cover, driven by the beat (js/beat.js) */
+.cover-glow {
+  grid-area: 1 / 1;
+  width: 92%;
+  aspect-ratio: 1;
+  border-radius: 32px;
+  background: rgb(var(--vivid));
+  filter: blur(56px);
+  opacity: 0.25;
+}
+
+.no-track .cover-glow {
+  display: none;
+}
+
+.beat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 40px;
+  margin-top: 12px;
+}
+
+.beat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.beat-btn .ic {
+  width: 20px;
+  height: 20px;
+  color: rgb(var(--vivid));
+}
+
+@media (hover: hover) {
+  .beat-btn:hover {
+    background: var(--fill);
+    color: var(--text);
+  }
+}
+
+.menu-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.switch {
+  width: 42px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--fill-strong);
+  transition: background 0.2s;
+}
+
+.switch::after {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.35s var(--spring);
+}
+
+[aria-checked="true"] > .switch {
+  background: var(--accent);
+}
+
+[aria-checked="true"] > .switch::after {
+  transform: translateX(16px);
+}
+
+/* set by js/motion.js: the switch in the menu, otherwise the system setting */
+html[data-motion="off"] *,
+html[data-motion="off"] *::before,
+html[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
 }
