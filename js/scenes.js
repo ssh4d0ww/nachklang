@@ -250,7 +250,7 @@ export function createScenes(canvas, { fixed = null } = {}) {
   let last = 0;
   let scale = 1; // resolution, goes down when the computer cannot keep up
   let best = 17; // shortest time between two frames, depends on the display
-  let slow = 0;
+  let [sum, count, calm, tried, limit] = [0, 0, 0, 0, 1];
   let colors = null; // current colors, follow the target smoothly
   let target = [[0.6, 0.5, 1], [1, 0.4, 0.7]];
 
@@ -309,8 +309,9 @@ export function createScenes(canvas, { fixed = null } = {}) {
   }
 
   function resize() {
-    // full sharpness is not visible in these soft pictures
-    const k = Math.min(devicePixelRatio || 1, 1.25) * scale;
+    // every pixel of the display, up to about four million of them
+    const area = canvas.clientWidth * canvas.clientHeight || 1;
+    const k = Math.min(devicePixelRatio || 1, 2, Math.sqrt(4e6 / area)) * scale;
     const [w, h] = fixed || [Math.round(canvas.clientWidth * k), Math.round(canvas.clientHeight * k)];
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
@@ -342,19 +343,32 @@ export function createScenes(canvas, { fixed = null } = {}) {
     return dt;
   }
 
+  // Can the computer keep up? Looks at the average of many frames, so that a
+  // single hiccup changes nothing, and tries more pixels again later.
+  function judge(dt) {
+    if (dt > 400 || fixed) return;
+    if (dt > 4) best = Math.min(17, best + 0.01, Math.max(dt, 5));
+    sum += dt;
+    if (++count < 50) return;
+    const average = sum / count;
+    sum = count = 0;
+    if (average > (best < 11 ? 15 : 23)) {
+      if (scale === tried) limit = scale * 0.9; // the last step up was too much
+      scale = Math.max(average > 45 ? 0.45 : 0.7, scale * (average > 45 ? 0.7 : 0.85));
+      calm = 0;
+    } else if (scale < limit && ++calm > 7) {
+      scale = tried = Math.min(limit, scale * 1.15);
+      calm = 0;
+    }
+  }
+
   // true if something was drawn
   function frame({ beat = 0, moving = true }) {
     if (!gl || !wanted || gl.isContextLost()) return false;
     if (wanted !== active && isReady(wanted)) active = wanted;
     if (!active) return false;
     const dt = step(moving);
-    // Several frames in a row come late for this display: draw fewer pixels.
-    if (dt > 4) best = Math.min(17, best + 0.01, Math.max(dt, 5));
-    slow = dt > best * 1.6 && dt < 800 ? slow + Math.min(6, dt / best - 0.6) : Math.max(0, slow - 1.5);
-    if (slow > 30 && scale > 0.4) {
-      scale *= 0.82;
-      slow = 0;
-    }
+    judge(dt);
     draw(active, beat);
     return true;
   }

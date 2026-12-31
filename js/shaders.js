@@ -15,26 +15,26 @@ float wander(float x) {
 float ridge(float x, float n) {
   // two waves passing each other: the mountains change while they move
   float way = mod(n, 2.0) < 1.0 ? 1.0 : -1.0;
-  float broad = wander(x * 2.9 + n * 17.3 + time * 0.09 * way);
-  float fine = wander(x * 7.3 - n * 11.9 - time * 0.2 * way);
+  float broad = wander(x * 3.5 + n * 17.3 + time * 0.09 * way);
+  float fine = wander(x * 9.5 - n * 11.9 - time * 0.2 * way);
   // mostly flat land, now and then a mountain
   float peak = broad * broad;
-  return 0.46 * peak * peak * (0.4 + 0.9 * fine) + 0.016 * fine;
+  return 0.44 * peak * peak * (0.35 + 0.95 * fine) + 0.02 * fine;
 }
 vec3 color(vec2 p) {
   // seen from further away where the picture is higher than the card at home
   float far = mix(1.55, 1.0, smoothstep(1.7, 2.6, size.x / size.y));
-  float N = floor(23.0 * far);
+  float N = floor(26.0 * far);
   float glow = exp(-dot(p * vec2(0.8, 1.2), p * vec2(0.8, 1.2)) * 2.6);
   vec3 sky = mix(c2 * 0.05, c1 * 0.2, clamp(p.y + 0.55, 0.0, 1.0)) * 0.7 + c1 * glow * 0.1;
   vec3 col = vec3(0.0);
   float walk = time * 0.11, part = fract(walk), step0 = floor(walk);
-  float px = 0.85 / size.y;
+  float px = 1.0 / size.y;
   // the highest mountains stand in the middle
   float tall = (0.42 + 0.85 * exp(-p.x * p.x * 1.1)) / far;
   vec3 light = vec3(0.0);
   float open = 1.0;
-  for (float i = 0.0; i < 36.0; i++) {
+  for (float i = 0.0; i < 41.0; i++) {
     if (i >= N) break;
     float k = (i + 1.0 - part) / N; // 0 at the front, 1 at the back
     float n = i + step0;
@@ -50,8 +50,8 @@ vec3 color(vec2 p) {
       // only near the line: the real distance, so that steep parts stay thin
       float slope = (ridge(x + 0.004, n) * rise + ground - y) / 0.004;
       float d = high / sqrt(1.0 + slope * slope);
-      float shine = 0.0009 / (d + 0.004) * (0.35 + 0.65 * beat) * smoothstep(0.1, 0.03, high);
-      light += open * tone * edge * (smoothstep(px * 1.7, px * 0.3, d) * 0.62 + shine);
+      float shine = 0.00055 / (d + 0.005) * (0.3 + 0.7 * beat) * smoothstep(0.1, 0.03, high);
+      light += open * tone * edge * (clamp(1.1 - d / px, 0.0, 1.0) * 0.8 + shine);
     }
     if (p.y < y) {
       // the slope itself: dark at the foot, a little light at the top

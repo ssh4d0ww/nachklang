@@ -42,6 +42,8 @@ export function createHome(ctx) {
     cards: $("#cards"),
     recent: $("#recent"),
     mixes: $("#mixes"),
+    own: $("#own"),
+    news: $("#news"),
     loved: $("#loved"),
     stars: $("#stars"),
   };
@@ -75,7 +77,7 @@ export function createHome(ctx) {
     greet();
     el.cards.innerHTML = Array.from({ length: 6 }, () => `<div class="card skeleton"><span class="thumb"></span><span class="row-text"><div class="bar" style="width:55%"></div><div class="bar" style="width:30%"></div></span></div>`).join("");
     library = [];
-    for (const box of [el.recent, el.mixes, el.loved, el.stars]) shelf(box, []);
+    for (const box of [el.recent, el.mixes, el.own, el.news, el.loved, el.stars]) shelf(box, []);
   }
 
   // called on every render of the player
@@ -109,7 +111,7 @@ export function createHome(ctx) {
   function card({ kind, id = "", img, title, sub }) {
     return `<div class="card" data-kind="${kind}" data-id="${esc(id)}"${img ? ` data-img="${esc(img)}"` : ""}>
       <button class="card-open">
-        ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="thumb${kind === "liked" ? " liked-thumb" : ""}">${kind === "liked" ? icon("heartFilled") : ""}</span>`}
+        ${id === DJ ? `<span class="thumb dj-thumb"><i></i></span>` : img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="thumb${kind === "liked" ? " liked-thumb" : ""}">${kind === "liked" ? icon("heartFilled") : ""}</span>`}
         <span class="row-text"><span class="row-title">${esc(title)}</span><span class="row-sub">${esc(sub)}</span></span>
       </button>
       <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -121,7 +123,10 @@ export function createHome(ctx) {
   let filter = "all";
   let shown = ""; // the cards as they are now
 
-  function setLibrary({ items, likedTotal, artists }) {
+  // score: how much something matters right now (js/taste.js)
+  function setLibrary({ items, likedTotal, artists, score }) {
+    const rank = new Map(items.map((x) => [x, score(x)]));
+    items = [...items].sort((a, b) => rank.get(b) - rank.get(a));
     library = [{ kind: "liked", title: "Liked Songs", sub: `${likedTotal} songs` }, ...items.filter((x) => x.kind !== "artist").map((x) => ({ ...x, sub: x.by || (x.kind === "show" ? "Podcast" : "Playlist") }))];
     const has = (k) => k === "all" || library.some((x) => x.kind === k);
     if (!has(filter)) filter = "all";
@@ -130,15 +135,13 @@ export function createHome(ctx) {
     glide(el.filter, "filter");
     // the cards pop in one after another, but only the first time
     showCards(!!el.cards.querySelector(".skeleton"));
+    shelf(el.own, artists.slice(0, 8).map((a) => ({ kind: "mix", id: a.id, img: pickImage(a.images, 300), title: `${a.name} Mix`, sub: "Favorites and new songs", tag: a.name })));
     shelf(el.stars, artists.map((a) => ({ kind: "artist", id: a.id, img: pickImage(a.images, 300), title: a.name, sub: "Artist" })));
   }
 
   function showCards(enter) {
-    // the newest first; the library is already in the order of the last use
     const list = library.filter((x) => filter === "all" || x.kind === filter || (filter === "playlist" && x.kind === "liked"));
-    // podcasts are at the end of the list, but should not be missing
-    const some = filter === "all" ? [...list.filter((x) => x.kind !== "show").slice(0, MAX_CARDS - Math.min(2, list.filter((x) => x.kind === "show").length)), ...list.filter((x) => x.kind === "show")] : list;
-    const html = some.slice(0, filter === "all" ? MAX_CARDS : 24).map(card).join("");
+    const html = list.slice(0, filter === "all" ? MAX_CARDS : 24).map(card).join("");
     if (html === shown && !enter) return;
     shown = html;
     el.cards.classList.toggle("is-entering", enter);
@@ -175,7 +178,8 @@ export function createHome(ctx) {
   function shelf(box, list) {
     const section = box.closest(".shelf-box");
     const html = list.map((x, i) => {
-      const cover = x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : `<span class="thumb"></span>`;
+      const image = x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : `<span class="thumb"></span>`;
+      const cover = x.tag ? `<span class="mix-cover">${image}<b>${esc(x.tag)}</b></span>` : image;
       const text = `<span class="row-title">${esc(x.title)}</span><span class="row-sub">${esc(x.sub)}</span>`;
       const about = `class="tile${x.kind === "artist" ? " is-round" : ""}" style="--i:${i}"${x.img ? ` data-img="${esc(x.img)}"` : ""}`;
       if (x.href) return `<a ${about} href="${esc(x.href)}">${x.art || cover}${text}</a>`;
@@ -206,6 +210,8 @@ export function createHome(ctx) {
     shelf(el.mixes, [...list.filter((p) => p.spotify && p.id !== DJ).slice(0, 20).map((p) => ({ kind: "playlist", id: p.id, img: p.img, title: p.name, sub: "Made by Spotify" })), dj]);
   }
 
+  const setNews = (albums) => shelf(el.news, albums.map((a) => ({ kind: "album", id: a.id, img: pickImage(a.images, 300), title: a.name, sub: (a.artists || []).map((x) => x.name).join(", ") })));
+
   let loved = [];
   function setLoved(tracks) {
     loved = tracks;
@@ -218,6 +224,7 @@ export function createHome(ctx) {
     const { kind, id } = node.dataset;
     if (!e.target.closest(".card-play")) return ctx.open(kind, id, node);
     if (node.classList.contains("is-current")) return ctx.togglePlay();
+    if (id === DJ) return ctx.open(kind, id, node);
     ctx.playEntity(kind, id);
   });
   el.filter.addEventListener("click", (e) => {
@@ -237,7 +244,7 @@ export function createHome(ctx) {
     const tile = e.target.closest(".tile");
     if (tile) ctx.playList(loved.map((t) => t.uri), loved.findIndex((t) => t.uri === tile.dataset.uri));
   });
-  for (const box of [el.mixes, el.stars]) {
+  for (const box of [el.mixes, el.own, el.news, el.stars]) {
     box.addEventListener("click", (e) => {
       if (e.target.closest("a.tile")) return ctx.openDj(e);
       const tile = e.target.closest(".tile[data-kind]");
@@ -260,5 +267,5 @@ export function createHome(ctx) {
   }
 
   greet();
-  return { cardCover, greet, setName, setState, setLibrary, setRecent, setMixes, setLoved, setStrip, reset };
+  return { cardCover, greet, setName, setState, setLibrary, setRecent, setMixes, setNews, setLoved, setStrip, reset };
 }

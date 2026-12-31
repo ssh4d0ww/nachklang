@@ -50,6 +50,10 @@ function loadSdk() {
   return sdk;
 }
 
+// Spotify's player says how good the stream is right now. Not every version does.
+const QUALITY = { LOW: "Low", NORMAL: "Normal", HIGH: "High", VERY_HIGH: "Very high", LOSSLESS: "Lossless", HIFI: "Lossless", HIFI_24: "Lossless" };
+const qualityOf = (s) => (/^(ON|HIFI|LOSSLESS|ACTIVE)/.test(s?.playback_features?.hifi_status || "") ? "Lossless" : QUALITY[s?.playback_quality] || "");
+
 export function createSpeaker({ onChange, onState }) {
   let player = null;
   let run = 0;
@@ -57,6 +61,7 @@ export function createSpeaker({ onChange, onState }) {
   let slider = Math.min(100, Math.max(0, Number(store.get(VOLUME_KEY) ?? 65) || 0));
   let loudness = null;
   let sent = null; // the last amplitude we set
+  let quality = "";
   let sentAt = 0;
 
   function applyVolume() {
@@ -119,7 +124,10 @@ export function createSpeaker({ onChange, onState }) {
       player.addListener("authentication_error", fail("Please log in again to allow playback."));
       player.addListener("account_error", fail("This requires Spotify Premium."));
       player.addListener("playback_error", ({ message }) => console.warn("Spotify playback:", message));
-      player.addListener("player_state_changed", () => onState());
+      player.addListener("player_state_changed", (s) => {
+        quality = qualityOf(s);
+        onState();
+      });
       if (!(await player.connect())) throw new Error("Could not connect.");
     } catch (e) {
       if (mine !== run) return;
@@ -138,5 +146,5 @@ export function createSpeaker({ onChange, onState }) {
   // browsers only allow sound after a click
   const unlock = () => player?.activateElement?.();
 
-  return { start, stop, unlock, status: () => status, volume: () => slider, setVolume, setLoudness, applyVolume, followVolume };
+  return { quality: () => quality, start, stop, unlock, status: () => status, volume: () => slider, setVolume, setLoudness, applyVolume, followVolume };
 }

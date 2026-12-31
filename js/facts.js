@@ -7,11 +7,11 @@ import { isDesktop, trackFacts } from "./desktop.js";
 import { store } from "./store.js";
 import { base, isRemix, isRetimed, plain } from "./titles.js";
 
-const KEY = "nk.facts2"; // { trackId: [bpm or 0, loudness or 0, 1 if calculated from another version] }
+const KEY = "nk.facts3"; // { trackId: [bpm or 0, loudness or 0, 1 if calculated from another version, key or -1, major] }
 const OFF = "nk.factsOff";
 const MAX = 1500;
 
-store.set("nk.facts", ""); // values from an older source
+for (const old of ["nk.facts", "nk.facts2"]) store.remove(old);
 
 let cache = null;
 
@@ -28,7 +28,19 @@ export const factsAvailable = isDesktop;
 export const factsWanted = () => isDesktop && store.get(OFF) !== "yes";
 export const setFactsWanted = (on) => store.set(OFF, on ? "no" : "yes");
 
-const pack = (f) => ({ bpm: f?.[0] || null, loudness: f?.[1] || null, approx: !!f?.[2] });
+const NOTES = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+
+// The wheel DJs use: songs with the same number, or one next to it, go well
+// together. 8B is C major, 8A is A minor.
+export function camelot(key, major) {
+  const number = ((key * 7 + (major ? 7 : 4)) % 12) + 1;
+  return { code: `${number}${major ? "B" : "A"}`, number, major: !!major, name: `${NOTES[key]} ${major ? "major" : "minor"}` };
+}
+
+// played slower, a song also gets lower
+const shifted = (key, tempo) => (key == null ? -1 : (((key + Math.round(12 * Math.log2(tempo))) % 12) + 12) % 12);
+
+const pack = (f) => ({ bpm: f?.[0] || null, loudness: f?.[1] || null, approx: !!f?.[2], key: f?.[3] >= 0 ? camelot(f[3], f[4]) : null });
 
 // what we already know, without asking anyone
 export const knownFacts = (id) => pack(factsWanted() ? all()[id] : null);
@@ -57,7 +69,7 @@ export function versions(track, candidates) {
 
 async function search(item, findTracks) {
   const [own] = await trackFacts([item.id]);
-  if (own?.bpm) return [own.bpm, own.loudness || 0, 0];
+  if (own?.bpm) return [own.bpm, own.loudness || 0, 0, own.key ?? -1, own.mode ?? 1];
   const title = item.name.replace(/\(.*?\)|\[.*?\]|\s-\s.*$/g, "").trim() || item.name;
   const found = await findTracks(`${title} ${item.artists?.[0]?.name || ""}`, 10).catch(() => null);
   const others = versions(item, found?.tracks?.items || []);
@@ -65,7 +77,7 @@ async function search(item, findTracks) {
   const i = facts.findIndex((f) => f?.bpm);
   if (i < 0) return [0, own?.loudness || 0, 0];
   const bpm = Math.round(facts[i].bpm * others[i].tempo * 10) / 10;
-  return [bpm, own?.loudness || facts[i].loudness || 0, others[i].exact ? 0 : 1];
+  return [bpm, own?.loudness || facts[i].loudness || 0, others[i].exact ? 0 : 1, shifted(facts[i].key, others[i].tempo), facts[i].mode ?? 1];
 }
 
 export async function lookUp(track, findTracks) {

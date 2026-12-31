@@ -19,6 +19,9 @@ export function parseLink(text) {
   return m && { kind: m[1], id: m[2] };
 }
 
+// all links in a text, for example several dropped at once
+export const parseLinks = (text) => String(text || "").split(/(?=https?:|spotify:)/).map(parseLink).filter(Boolean);
+
 async function describe(kind, id) {
   try {
     if (isDesktop) return await linkCard(kind, id);
@@ -109,7 +112,7 @@ export function createLinks({ changed }) {
     list = Object.fromEntries(items.map((p, i) => [p.id, { name: p.name, img: p.img, at: items.length - i, seen: Date.now(), kept: false }]));
   }
 
-  const entry = (id) => list[id] && { id, name: list[id].name || (bySpotify(id) ? "Made by Spotify" : "Playlist"), img: list[id].img, kept: list[id].kept, spotify: bySpotify(id) || !saved, at: list[id].at };
+  const entry = (id) => list[id] && { id, name: id === DJ ? "DJ" : list[id].name || (bySpotify(id) ? "Made by Spotify" : "Playlist"), img: list[id].img, kept: list[id].kept, spotify: bySpotify(id) || !saved, at: list[id].at };
 
   return { load, note, learn, add, remove, demo, get: entry, all: () => Object.keys(list).map(entry).sort((a, b) => b.at - a.at) };
 }

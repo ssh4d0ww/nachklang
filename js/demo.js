@@ -107,6 +107,7 @@ export function createDemoApi() {
     type: "track",
     name: t.name,
     duration_ms: t.dur,
+    explicit: i % 4 === 1,
     track_number: TRACKS.slice(0, i).filter((x) => x.a === t.a).length + 1,
     artists: [artists[t.a]],
     album: albums[t.a],

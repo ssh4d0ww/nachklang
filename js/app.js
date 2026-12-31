@@ -19,8 +19,10 @@ import { createThemePicker, gradient, rgb, savedTheme, themeColors, THEMES } fro
 import { glide, growPanel, setupTips, shrinkPanel } from "./ui.js";
 import { createEcho } from "./echo.js";
 import { createLooks } from "./looks.js";
-import { createLinks, DJ_URI, parseLink } from "./links.js";
+import { createLinks, DJ_URI, parseLink, parseLinks } from "./links.js";
+import { createTaste } from "./taste.js";
 import { createRadio, radioWanted, setRadioWanted } from "./radio.js";
+import { setupScroll } from "./scroll.js";
 import { applyMotion, FLIP_MS, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -117,8 +119,10 @@ const library = createLibrary({
   toast: (t) => toast(t),
   handleError: (e) => handleError(e),
   overview: (data) => {
-    home.setLibrary(data);
+    stars = data.artists;
+    home.setLibrary({ ...data, score: (x) => (api.kind === "demo" ? 0 : taste.score(x)) });
     learnLinks();
+    learnTaste(data.playlists);
   },
   scroller: () => scroller(),
   cardCover: (kind, id) => home.cardCover(kind, id),
@@ -130,7 +134,9 @@ const library = createLibrary({
   awaitDj: (e) => awaitDj(e),
   togglePlay: () => togglePlay(),
   settle: () => settle([500, 1500, 3000]),
-  recency: (uri) => lastUsed.get(uri) ?? Infinity,
+  lastUse: (x) => (api.kind === "demo" ? 0 : taste.lastUse(x)),
+  mix: (artist) => taste.mix(artist),
+  artist: (id) => stars.find((a) => a.id === id) || { id, name: "" },
   viewChanged: (open, can) => {
     $("#btn-back").disabled = !can.back;
     $("#btn-forward").disabled = !can.forward;
@@ -151,7 +157,7 @@ const links = createLinks({
     home.setMixes(links.all());
   },
 });
-let lastUsed = new Map(); // context uri -> place in the history, 0 is the newest
+let stars = []; // favorite artists
 
 const stats = createStats({
   api: () => api,
@@ -167,7 +173,9 @@ const cinema = createCinema({
 
 const looks = createLooks({ canvas: $("#look-canvas"), heroCanvas: $("#hero-canvas"), sheet: $("#sheet-looks"), cinema });
 
-const radio = createRadio({ api: () => api, heard: () => trail.map((t) => t.id) });
+const taste = createTaste({ api: () => api, history: () => history });
+
+const radio = createRadio({ taste, api: () => api, heard: () => trail.map((t) => t.id) });
 
 const home = createHome({
   openStats: () => library.openStats(),
@@ -340,6 +348,9 @@ function enterPlayer() {
   home.reset();
   stats.reset();
   radio.reset();
+  taste.reset();
+  tasteFor = null;
+  history = [];
   upcoming = [];
   trail = [];
   plan = null;
@@ -416,6 +427,7 @@ function slimItem(item) {
     type: item.type,
     name: item.name,
     duration_ms: item.duration_ms,
+    explicit: item.explicit,
     artists: (item.artists || []).map((a) => ({ name: a.name })),
     album: item.album ? { name: item.album.name, images: img(item.album.images) } : undefined,
     images: item.images ? img(item.images) : undefined,
@@ -643,6 +655,7 @@ function render() {
   el.dockArtist.textContent = el.artist.textContent;
   home.setState(s);
   paintFrom();
+  paintDetails();
 
   el.play.setAttribute("aria-label", s?.playing ? "Pause" : "Play");
   el.dockPlay.setAttribute("aria-label", s?.playing ? "Pause" : "Play");
@@ -694,13 +707,39 @@ function setCover(url) {
 let afterFlip = null;
 let laterList = null;
 
+// the musical key in the notation DJs use, every number in its own color
+function paintKey(key, approx) {
+  for (const box of [$("#dock-key"), $("#np-key")]) {
+    box.hidden = !key;
+    if (!key) continue;
+    box.textContent = key.code;
+    box.style.setProperty("--h", String((545 - key.number * 30) % 360));
+    box.classList.toggle("is-minor", !key.major);
+    box.setAttribute("aria-label", `${approx ? "Probably " : ""}${key.name}. Mixes well with ${key.number}${key.major ? "A" : "B"}, ${(key.number % 12) + 1}${key.code.at(-1)} and ${((key.number + 10) % 12) + 1}${key.code.at(-1)}`);
+  }
+}
+
+// small print about the song and the stream
+function paintDetails() {
+  const explicit = !!state?.item?.explicit;
+  $("#dock-e").hidden = $("#np-e").hidden = !explicit;
+  // only our own player tells how good the sound is
+  const quality = state?.id && !state.inactive && isOwnDevice(state.device) ? speaker.quality() : "";
+  for (const box of [$("#dock-quality"), $("#np-quality")]) {
+    box.textContent = quality;
+    box.classList.toggle("is-lossless", quality === "Lossless");
+  }
+}
+
 // tempo for the heartbeat, loudness for the volume
 async function applyFacts() {
   const track = state;
   if (!track?.id) return;
   const use = (f) => {
     beat.setTempo(track.id, f.bpm, f.approx);
-    if (state?.id === track.id) speaker.setLoudness(f.loudness);
+    if (state?.id !== track.id) return;
+    speaker.setLoudness(f.loudness);
+    paintKey(f.key, f.approx);
   };
   beat.setFree(typicalTempo());
   use(knownFacts(track.id));
@@ -1313,7 +1352,7 @@ function trackRow(item, { button = false, meta = "" } = {}) {
   const tag = button ? "button" : "div";
   return `<li><${tag} class="row" data-uri="${esc(item.uri)}"${button ? " data-recent" : ""}>
       ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}
-      <span class="row-text"><div class="row-title">${esc(item.name)}</div><div class="row-sub">${esc(sub)}</div></span>
+      <span class="row-text"><div class="row-title">${esc(item.name)}</div><div class="row-sub">${item.explicit ? `<i class="explicit" title="Explicit">E</i>` : ""}${esc(sub)}</div></span>
       ${meta ? `<span class="row-meta">${esc(meta)}</span>` : ""}
     </${tag}></li>`;
 }
@@ -1502,7 +1541,7 @@ async function surprise(button) {
   surprising = true;
   button.classList.add("is-busy");
   try {
-    const found = await radio.surprise();
+    const found = await taste.surprise();
     if (!found) return toast("Listen to a few songs first, then I can surprise you.");
     toast(found.isNew ? `New for you: ${found.track.name}` : `One of your favorites: ${found.track.name}`, 3200);
     rings(button);
@@ -1524,6 +1563,25 @@ function learnLinks() {
   if (own && history.length) links.learn(history, own);
 }
 
+// Once per login, when the library and the history are here: find out what fits
+// (js/taste.js). In the background and slowly, Spotify limits the questions.
+let tasteFor = null;
+
+async function learnTaste(playlists) {
+  if (tasteFor === api || !recentAt) return;
+  const from = (tasteFor = api);
+  try {
+    await new Promise((r) => setTimeout(r, 1500));
+    if (api !== from) return;
+    await taste.prepare();
+    await taste.scan(playlists, () => api === from && library.redraw());
+    const albums = await taste.releases();
+    if (api === from) home.setNews(albums || []);
+  } catch (e) {
+    console.info("Taste:", String(e));
+  }
+}
+
 // "Recently played" on the home screen, at most once a minute
 async function loadRecent() {
   if (!api || Date.now() - recentAt < 60000) return;
@@ -1533,15 +1591,13 @@ async function loadRecent() {
     const r = await api.recent();
     if (api !== from) return;
     home.setRecent(r?.items || []);
-    lastUsed = new Map();
-    for (const { track, context } of r?.items || []) {
+    for (const { track } of r?.items || []) {
       if (!track) continue;
       recentTracks.set(track.uri, track);
-      if (!context?.uri) continue;
-      if (!lastUsed.has(context.uri)) lastUsed.set(context.uri, lastUsed.size);
     }
-    library.redraw();
     history = r?.items || [];
+    if (api.kind === "spotify") taste.note(history);
+    library.redraw();
     learnLinks();
     if (!trail.length) {
       trail = (r?.items || []).filter((i) => i.track && i.track.id !== state?.id).slice(0, 12).reverse().map((i) => ({ id: i.track.id, item: i.track, uri: i.track.uri, context: i.context?.uri || null }));
@@ -1633,17 +1689,40 @@ function bindSide() {
     openSheet($("#sheet-add"), e.currentTarget);
     setTimeout(() => $("#add-link").focus({ preventScroll: true }), 80);
   });
-  $("#add-form").addEventListener("submit", async (e) => {
+  // one or many links; playlists stay in the library
+  async function take(text) {
+    const all = parseLinks(text);
+    if (!all.length) return toast("That is not a Spotify link.");
+    const lists = [...new Set(all.filter((l) => l.kind === "playlist").map((l) => l.id))];
+    await Promise.all(lists.map((id) => links.add(id)));
+    if (lists.length) toast(lists.length > 1 ? `${lists.length} playlists added` : `Added: ${links.get(lists[0])?.name}`);
+    if (all.length === 1) library.openLink(all[0]);
+  }
+  $("#add-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const link = parseLink($("#add-link").value);
-    if (!link) return toast("That is not a Spotify link.");
-    $("#add-link").value = "";
-    closeSheet();
-    if (link.kind === "playlist") {
-      await links.add(link.id);
-      toast("Added to your library here");
+    const text = $("#add-link").value;
+    if (parseLink(text)) {
+      $("#add-link").value = "";
+      closeSheet();
     }
-    library.openLink(link);
+    take(text);
+  });
+
+  // drag a playlist, album or song from Spotify and drop it here
+  const spotifyDrag = (e) => [...(e.dataTransfer?.types || [])].some((t) => t === "text/uri-list" || t === "text/plain" || t.startsWith("text/x-spotify"));
+  const root = document.documentElement;
+  document.addEventListener("dragover", (e) => {
+    if (!api || !spotifyDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    root.classList.add("is-dropping");
+  });
+  document.addEventListener("dragleave", (e) => !e.relatedTarget && root.classList.remove("is-dropping"));
+  document.addEventListener("drop", (e) => {
+    root.classList.remove("is-dropping");
+    if (!api || !spotifyDrag(e) || e.target.closest?.("input")) return;
+    e.preventDefault();
+    take([...e.dataTransfer.types].filter((t) => t.startsWith("text/")).map((t) => e.dataTransfer.getData(t)).find((t) => parseLink(t)) || "");
   });
 
   // drag the edge to make the sidebar wider
@@ -1835,6 +1914,7 @@ function bindEvents() {
     toggleTab("queue");
   });
   bindSide();
+  setupScroll();
   el.shuffle.addEventListener("click", toggleShuffle);
   el.repeat.addEventListener("click", cycleRepeat);
   el.like.addEventListener("click", toggleLike);

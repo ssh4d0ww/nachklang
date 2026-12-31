@@ -144,6 +144,14 @@
               </header>
               <div class="shelf" id="mixes"></div>
             </section>
+            <section class="shelf-box" id="own-section" hidden>
+              <header class="shelf-head">
+                <h2 class="section-title" id="own-title">Your mixes</h2>
+                <button class="icon-btn" data-slide="-1" aria-label="Back"><i data-icon="back"></i></button>
+                <button class="icon-btn" data-slide="1" aria-label="More"><i data-icon="chevron"></i></button>
+              </header>
+              <div class="shelf" id="own"></div>
+            </section>
             <section class="shelf-box" id="recent-section" hidden>
               <header class="shelf-head">
                 <h2 class="section-title" id="recent-title">Recently played</h2>
@@ -151,6 +159,14 @@
                 <button class="icon-btn" data-slide="1" aria-label="More"><i data-icon="chevron"></i></button>
               </header>
               <div class="shelf" id="recent"></div>
+            </section>
+            <section class="shelf-box" id="news-section" hidden>
+              <header class="shelf-head">
+                <h2 class="section-title" id="news-title">New releases for you</h2>
+                <button class="icon-btn" data-slide="-1" aria-label="Back"><i data-icon="back"></i></button>
+                <button class="icon-btn" data-slide="1" aria-label="More"><i data-icon="chevron"></i></button>
+              </header>
+              <div class="shelf" id="news"></div>
             </section>
             <section class="shelf-box" id="loved-section" hidden>
               <header class="shelf-head">
@@ -200,6 +216,7 @@
                 <p class="hero-from" id="np-from" hidden></p>
                 <h2 id="title">Nothing playing</h2>
                 <p id="artist">Start Spotify or pick a device.</p>
+                <p class="np-facts"><i class="explicit" id="np-e" title="Explicit" hidden>E</i><span class="key" id="np-key" hidden></span><span class="dock-quality" id="np-quality"></span></p>
               </div>
               <button class="icon-btn like" id="btn-like" aria-label="Add to Liked Songs" aria-pressed="false">
                 <span class="like-off"><i data-icon="heart"></i></span>
@@ -243,8 +260,9 @@
           <div class="dock-left">
           <button class="dock-track" id="dock-open" aria-label="Open player">
             <span class="dock-cover"><img id="dock-img" alt=""></span>
-            <span class="row-text"><span class="row-title" id="dock-title">Nothing playing</span><span class="dock-line"><span class="dock-bpm" id="dock-bpm"></span><span class="row-sub" id="dock-artist"></span></span></span>
+            <span class="row-text"><span class="row-title" id="dock-title">Nothing playing</span><span class="dock-line"><i class="explicit" id="dock-e" title="Explicit" hidden>E</i><span class="row-sub" id="dock-artist"></span></span><span class="dock-quality" id="dock-quality"></span></span>
           </button>
+          <span class="dock-facts"><span class="dock-bpm" id="dock-bpm"></span><span class="key" id="dock-key" hidden></span></span>
           <button class="icon-btn like" id="dock-like" aria-label="Add to Liked Songs" aria-pressed="false"><span class="like-off"><i data-icon="heart"></i></span><span class="like-on"><i data-icon="heartFilled"></i></span></button>
           </div>
           <div class="dock-center">
@@ -336,7 +354,7 @@
       <label class="search"><i data-icon="link"></i><input id="add-link" type="text" placeholder="Paste a playlist link" autocomplete="off" spellcheck="false" aria-label="Spotify link"></label>
       <button class="btn-pill primary" type="submit">Add</button>
     </form>
-    <p class="fine sheet-note">In Spotify: open the playlist, then Share and “Copy link”. That also works for Daily Mix, Discover Weekly and every other playlist Spotify makes for you.</p>
+    <p class="fine sheet-note">The quickest way: drag a playlist from Spotify and drop it anywhere in Nachklang. Or copy its link there (Share, “Copy link”). That also works for Daily Mix, Discover Weekly and every other playlist Spotify makes for you.</p>
   </section>
 
   <section class="sheet panel" id="sheet-menu" aria-label="Menu">

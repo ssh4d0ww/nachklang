@@ -82,7 +82,7 @@ export function createSpotifyApi() {
     transfer: (deviceId, play) => request("PUT", "/me/player", { body: { device_ids: [deviceId], play } }),
     queue: () => request("GET", "/me/player/queue"),
     recent: () => request("GET", "/me/player/recently-played", { query: { limit: 50 } }),
-    top: (type, range) => request("GET", `/me/top/${type}`, { query: { time_range: range, limit: 10 } }),
+    top: (type, range, limit = 10) => request("GET", `/me/top/${type}`, { query: { time_range: range, limit } }),
     addToQueue: (uri, deviceId) => request("POST", "/me/player/queue", { query: { uri, device_id: deviceId } }),
 
     // Library
@@ -104,6 +104,7 @@ export function createSpotifyApi() {
     search: (q) => request("GET", "/search", { query: { q, type: "track,artist,album,playlist", limit: 10 } }),
 
     findTracks: (q, limit) => request("GET", "/search", { query: { q, type: "track", limit } }),
+    findPlaylists: (q, limit) => request("GET", "/search", { query: { q, type: "playlist", limit } }),
     track: (id) => request("GET", `/tracks/${id}`),
 
     // since February 2026: library via Spotify URIs

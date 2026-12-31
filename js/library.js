@@ -84,6 +84,7 @@ export function createLibrary(ctx) {
 
   // `source` is the clicked row or card: its cover flies into the new view
   function open(kind, id, source, fresh = false) {
+    if (id === DJ) return openDj();
     const cover = source?.querySelector("img, .thumb");
     const view = {
       kind, id, meta: kind === "playlist" ? findPlaylist(id) : null,
@@ -127,7 +128,7 @@ export function createLibrary(ctx) {
   async function playEntity(kind, id, shuffle = false) {
     const view = { kind, id, uri: `spotify:${kind}:${id}` };
     try {
-      if (kind === "liked") await loadDetail(view);
+      if (kind === "liked" || kind === "mix") await loadDetail(view);
     } catch (e) {
       return ctx.handleError(e);
     }
@@ -190,8 +191,9 @@ export function createLibrary(ctx) {
   const done = (t) => t !== token;
 
   function entityRow({ open, img, title, sub, round = false, chevron = true }) {
+    const dj = open === `playlist:${DJ}`;
     return `<li><button class="row" data-open="${esc(open)}">
-      ${img ? `<img class="${round ? "round" : ""}" src="${esc(img)}" alt="" loading="lazy">` : `<span class="thumb${round ? " round" : ""}"></span>`}
+      ${dj ? `<span class="thumb dj-thumb"><i></i></span>` : img ? `<img class="${round ? "round" : ""}" src="${esc(img)}" alt="" loading="lazy">` : `<span class="thumb${round ? " round" : ""}"></span>`}
       <span class="row-text"><div class="row-title">${esc(title)}</div><div class="row-sub">${esc(sub)}</div></span>
       ${chevron ? `<span class="row-chev">${icon("chevron")}</span>` : ""}
     </button></li>`;
@@ -205,7 +207,7 @@ export function createLibrary(ctx) {
     return `<li class="row-wrap">
       <button class="row" data-play="${i}" data-uri="${esc(t.uri)}">
         ${lead}
-        <span class="row-text"><div class="row-title">${esc(t.name)}</div><div class="row-sub">${esc(t.type === "episode" ? t.show?.name : artistNames(t))}</div></span>
+        <span class="row-text"><div class="row-title">${esc(t.name)}</div><div class="row-sub">${t.explicit ? `<i class="explicit" title="Explicit">E</i>` : ""}${esc(t.type === "episode" ? t.show?.name : artistNames(t))}</div></span>
         ${t.album?.name ? `<span class="row-album">${esc(t.album.name)}</span>` : ""}
         <span class="row-meta">${fmt(t.duration_ms)}</span>
       </button>
@@ -250,7 +252,7 @@ export function createLibrary(ctx) {
         return;
       }
     }
-    ctx.overview({ items: entries(), likedTotal: home.liked?.total ?? 0, artists: (home.artists?.items || []).filter(Boolean) });
+    ctx.overview({ playlists: home.playlists || [], items: entries(), likedTotal: home.liked?.total ?? 0, artists: (home.artists?.items || []).filter(Boolean) });
     renderList();
   }
 
@@ -262,13 +264,12 @@ export function createLibrary(ctx) {
     const all = [
       ...own,
       ...more,
-      ...(home.albums?.items || []).map((e) => e?.album).filter(Boolean).map((a) => ({ kind: "album", id: a.id, img: pickImage(a.images, 120), title: a.name, by: artistNames(a), single: a.album_type === "single" })),
+      ...(home.albums?.items || []).map((e) => e?.album).filter(Boolean).map((a) => ({ kind: "album", id: a.id, img: pickImage(a.images, 120), title: a.name, by: artistNames(a), single: a.album_type === "single" })).map((x, i) => ({ ...x, added: new Date(home.albums.items[i]?.added_at || 0).getTime() || 0 })),
       ...(home.shows?.items || []).map((e) => e?.show).filter(Boolean).map((p) => ({ kind: "show", id: p.id, img: pickImage(p.images, 120), title: p.name, by: p.publisher || "" })),
       ...(home.artists?.items || []).filter(Boolean).map((a) => ({ kind: "artist", id: a.id, img: pickImage(a.images, 120), title: a.name, by: "" })),
     ];
-    const rank = (x) => ctx.recency(`spotify:${x.kind}:${x.id}`);
     names = new Map(all.map((x) => [`spotify:${x.kind}:${x.id}`, x.title]));
-    return all.map((x, i) => [x, rank(x), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([x]) => x);
+    return all.map((x) => [x, ctx.lastUse(x)]).sort((a, b) => b[1] - a[1]).map(([x]) => x);
   }
 
   const KINDS = [["playlist", "Playlists"], ["album", "Albums"], ["artist", "Artists"], ["show", "Podcasts"]];
@@ -483,6 +484,10 @@ export function createLibrary(ctx) {
         sub: [artistNames(al), (al.release_date || "").slice(0, 4), `${al.total_tracks ?? tracks.length} songs`].filter(Boolean).join(" · "),
         image: pickImage(al.images, 300), uri: al.uri, tracks, next: !!al.tracks?.next, offset: 50, total: al.total_tracks,
       });
+    } else if (view.kind === "mix") {
+      const artist = ctx.artist(view.id);
+      const tracks = await ctx.mix(artist);
+      Object.assign(view, { label: "Mix by Nachklang", title: `${artist.name} Mix`, sub: `Your favorites and new songs around them · ${tracks.length} songs`, image: pickImage(artist.images, 300), tracks });
     } else if (view.kind === "artist") {
       const [ar, albums] = await Promise.all([api.artist(view.id), api.artistAlbums(view.id).catch(() => ({ items: [] }))]);
       Object.assign(view, {
@@ -530,7 +535,7 @@ export function createLibrary(ctx) {
     const tracks = view.tracks || [];
     const track = index != null ? tracks[index] : null;
     try {
-      if (view.kind === "stats") {
+      if (view.kind === "stats" || view.kind === "mix") {
         // the other favorites follow
         await ctx.play({ uris: tracks.map((x) => x.uri), offset: { position: index ?? 0 } });
       } else if (view.kind === "dj") {

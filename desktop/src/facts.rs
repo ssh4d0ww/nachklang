@@ -13,6 +13,10 @@ pub struct Facts {
     bpm: Option<f64>,
     /// loudness in dB, about the same scale as LUFS
     loudness: Option<f64>,
+    /// 0 is C, 1 is C sharp and so on
+    key: Option<i32>,
+    /// 1 is major, 0 is minor
+    mode: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -25,6 +29,8 @@ struct List<T> {
 struct Feature {
     tempo: Option<f64>,
     loudness: Option<f64>,
+    key: Option<i32>,
+    mode: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -62,7 +68,7 @@ fn or_error<T: Default>(answers: Vec<Result<T, String>>) -> Result<Vec<T>, Strin
 }
 
 fn facts(f: &Feature) -> Facts {
-    Facts { bpm: f.tempo.filter(|b| (40.0..=260.0).contains(b)), loudness: f.loudness.filter(|l| (-40.0..0.0).contains(l)) }
+    Facts { bpm: f.tempo.filter(|b| (40.0..=260.0).contains(b)), loudness: f.loudness.filter(|l| (-40.0..0.0).contains(l)), key: f.key.filter(|k| (0..12).contains(k)), mode: f.mode }
 }
 
 /// One answer per id; unknown values are null.
@@ -119,7 +125,7 @@ mod tests {
 
     #[test]
     fn drops_impossible_values() {
-        assert_eq!(facts(&Feature { tempo: Some(0.0), loudness: Some(-7.5) }), Facts { bpm: None, loudness: Some(-7.5) });
+        assert_eq!(facts(&Feature { tempo: Some(0.0), loudness: Some(-7.5), key: Some(-1), mode: Some(1) }), Facts { bpm: None, loudness: Some(-7.5), key: None, mode: Some(1) });
     }
 
     #[test]

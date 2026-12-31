@@ -163,7 +163,7 @@ export function setupTips() {
   }
 
   document.addEventListener("pointerover", (e) => {
-    const b = e.target.closest?.(".icon-btn[aria-label], .ctl[aria-label], .win-buttons button");
+    const b = e.target.closest?.(".key[aria-label], .icon-btn[aria-label], .ctl[aria-label], .win-buttons button");
     if (b === target) return;
     hide();
     if (!b || !fine.matches || b.disabled || b.getAttribute("aria-expanded") === "true") return;
