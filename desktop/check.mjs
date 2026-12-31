@@ -22,7 +22,12 @@ if (!browser) {
   throw new Error("Could not look inside the app.");
 }
 
-const page = browser.contexts()[0].pages()[0];
+let page;
+for (let i = 0; i < 30 && !page; i++) {
+  page = browser.contexts().flatMap((c) => c.pages())[0];
+  if (!page) await new Promise((r) => setTimeout(r, 1000));
+}
+if (!page) throw new Error("The app has no page.");
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
