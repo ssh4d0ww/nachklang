@@ -37,7 +37,8 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 - **Swipe:** swipe the cover left for the next track, right for the previous one
 - **Pause and resume:** after pausing, the last track stays on screen and resumes at the same position, even when Spotify has gone idle
 - **Library:** Liked Songs, playlists, albums, artists and podcasts with filters, search and sorting in a sidebar as wide as you like
-- **Made by Spotify:** the API hides Daily Mix, Discover Weekly and the like. Nachklang finds the ones you played in your history, or you paste their link; name and cover come from Spotify's link preview. They can be played, their contents stay hidden
+- **Made by Spotify:** the API hides Daily Mix, Discover Weekly and the like. Nachklang finds the ones you played in your history, or you paste their link; name and cover come from Spotify's link preview. They can be played, and Spotify's own embedded window shows the songs inside; a click there plays the song in Nachklang
+- **DJ:** Spotify's app has to start it, then Nachklang brings it over and shows what plays and what comes next
 - **Search:** songs, artists, albums and playlists; artist pages with albums and singles
 - **Queue:** see what's up next and add tracks (+), plus a history of recently played tracks
 - **Devices:** move playback between phone, computer and speakers (Spotify Connect)
@@ -114,6 +115,7 @@ js/stats.js           listening stats and the local listening log
 js/play.js            tilting covers, light that follows the mouse, rings and hearts
 js/themes.js          color themes
 js/titles.js          comparing song titles
+js/embed.js           Spotify's own playlist window
 js/links.js           Spotify links and playlists made by Spotify
 js/looks.js           the look behind the player, window to pick looks and layouts
 js/shaders.js         more scenes for js/scenes.js

@@ -3,7 +3,7 @@
 import { icon } from "./icons.js";
 import { coverTint } from "./color.js";
 import { pickImage } from "./library.js";
-import { DJ } from "./links.js";
+import { DJ, DJ_URI } from "./links.js";
 import { flipTo, motionOn, setTitle } from "./motion.js";
 import { glide } from "./ui.js";
 
@@ -32,6 +32,7 @@ export function createHome(ctx) {
   const el = {
     greeting: $("#greeting"),
     title: $("#hero-title"),
+    from: $("#hero-from"),
     artist: $("#hero-artist"),
     play: $("#hero-play"),
     cover: $("#hero-cover"),
@@ -201,7 +202,7 @@ export function createHome(ctx) {
 
   // playlists that Spotify made. The DJ only talks inside Spotify's own app.
   function setMixes(list) {
-    const dj = { href: `spotify:playlist:${DJ}`, title: "DJ", sub: "Opens in Spotify", art: `<span class="thumb dj-thumb"><i></i></span>` };
+    const dj = { href: DJ_URI, title: "DJ", sub: "Your music, with a host", art: `<span class="thumb dj-thumb"><i></i></span>` };
     shelf(el.mixes, [...list.filter((p) => p.spotify && p.id !== DJ).slice(0, 20).map((p) => ({ kind: "playlist", id: p.id, img: p.img, title: p.name, sub: "Made by Spotify" })), dj]);
   }
 
@@ -238,6 +239,7 @@ export function createHome(ctx) {
   });
   for (const box of [el.mixes, el.stars]) {
     box.addEventListener("click", (e) => {
+      if (e.target.closest("a.tile")) return ctx.openDj(e);
       const tile = e.target.closest(".tile[data-kind]");
       if (tile) ctx.open(tile.dataset.kind, tile.dataset.id, tile);
     });

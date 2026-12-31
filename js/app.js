@@ -19,7 +19,7 @@ import { createThemePicker, gradient, rgb, savedTheme, themeColors, THEMES } fro
 import { glide, growPanel, setupTips, shrinkPanel } from "./ui.js";
 import { createEcho } from "./echo.js";
 import { createLooks } from "./looks.js";
-import { createLinks, parseLink } from "./links.js";
+import { createLinks, DJ_URI, parseLink } from "./links.js";
 import { createRadio, radioWanted, setRadioWanted } from "./radio.js";
 import { applyMotion, FLIP_MS, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
 
@@ -125,8 +125,12 @@ const library = createLibrary({
   get links() {
     return links;
   },
+  dj: () => ({ on: onDj(), here: api.kind === "demo" || isOwnDevice(state?.device), playing: !!state?.playing, talking: !!state?.talking, device: state?.device?.name || "another device" }),
+  djHere: () => djHere(),
+  awaitDj: (e) => awaitDj(e),
+  togglePlay: () => togglePlay(),
+  settle: () => settle([500, 1500, 3000]),
   recency: (uri) => lastUsed.get(uri) ?? Infinity,
-  heardFrom: (uri) => heardFrom.get(uri) || [],
   viewChanged: (open, can) => {
     $("#btn-back").disabled = !can.back;
     $("#btn-forward").disabled = !can.forward;
@@ -148,7 +152,6 @@ const links = createLinks({
   },
 });
 let lastUsed = new Map(); // context uri -> place in the history, 0 is the newest
-let heardFrom = new Map(); // context uri -> songs heard from it
 
 const stats = createStats({
   api: () => api,
@@ -168,6 +171,11 @@ const radio = createRadio({ api: () => api, heard: () => trail.map((t) => t.id) 
 
 const home = createHome({
   openStats: () => library.openStats(),
+  openDj: (e) => {
+    if (onDj()) e.preventDefault();
+    else awaitDj(e);
+    library.openDj();
+  },
   open: (kind, id, source) => library.open(kind, id, source),
   playEntity: (kind, id, shuffle) => library.playEntity(kind, id, shuffle),
   playRecent: (uri, context) => playFromList(uri, context),
@@ -493,8 +501,10 @@ async function refresh() {
     // an action was faster than this response -> drop it
     if (asked < quietUntil) return;
     let next = normalize(raw);
+    // between two songs the DJ talks: there is no track then, but music goes on
+    if (!next?.id && raw?.context?.uri === DJ_URI && state?.id) next = { ...state, device: raw.device || state.device, contextUri: DJ_URI, playing: !!raw.is_playing, progress: state.duration, talking: true, inactive: false };
     if (isOwnDevice(next?.device)) speaker.followVolume();
-    if (next?.id) saveSnapshot(next);
+    if (next?.id) next.talking || saveSnapshot(next);
     else if (api.kind === "spotify") {
       next = snapshotState(raw) || next;
       if (!next?.id) seedFromRecent();
@@ -515,6 +525,7 @@ function applyState(next) {
     remember(before);
     onTrackChange();
   }
+  followDj();
   if (!state?.id && prevId) {
     setBackdrop(null);
     likeFor = null;
@@ -532,6 +543,60 @@ function startPolling() {
 function stopPolling() {
   clearInterval(pollTimer);
   pollTimer = null;
+}
+
+// ------------------------------------------------------------------
+// The DJ. Only Spotify's own app can start it; then Nachklang takes over.
+// ------------------------------------------------------------------
+
+const onDj = () => !state?.inactive && state?.contextUri === DJ_URI;
+let djUntil = 0; // waiting for it to start somewhere
+
+function awaitDj(e) {
+  if (api.kind === "demo") {
+    e.preventDefault();
+    return playBody({ context_uri: DJ_URI }).catch(handleError);
+  }
+  djUntil = Date.now() + 3 * 60000;
+  toast("Press play on the DJ in Spotify, then it comes over here.", 5000);
+}
+
+async function djHere() {
+  const id = speaker.status().id;
+  if (!id) return openDevices();
+  try {
+    await api.transfer(id, true);
+    toast("The DJ plays here now");
+    settle([600, 1600, 3000]);
+  } catch (e) {
+    handleError(e);
+  }
+}
+
+let djShown = "";
+
+// after every new state: is the DJ there, and does its page show the truth?
+function followDj() {
+  const now = onDj() ? [state.device?.id, state.id, state.playing, state.talking].join() : "";
+  if (now && state.playing && Date.now() < djUntil && speaker.status().id && !isOwnDevice(state.device)) {
+    djUntil = 0;
+    djHere();
+  }
+  if (now === djShown) return;
+  djShown = now;
+  library.refreshDj();
+}
+
+// what the music comes from, above the title
+function paintFrom() {
+  const uri = state?.id && !state.inactive ? state.contextUri : "";
+  const name = !uri ? "" : uri === DJ_URI ? "DJ" : uri.endsWith(":collection") ? "Liked Songs" : library.nameOf(uri);
+  const text = state?.talking ? "The DJ is talking…" : name && `Playing from ${name}`;
+  for (const box of [$("#hero-from"), $("#np-from")]) {
+    box.hidden = !text;
+    if (box.textContent !== text) box.textContent = text;
+    box.classList.toggle("is-dj", uri === DJ_URI);
+  }
 }
 
 // after an action: wait a little, then ask again
@@ -577,6 +642,7 @@ function render() {
   document.documentElement.classList.toggle("music-on", !!s?.playing);
   el.dockArtist.textContent = el.artist.textContent;
   home.setState(s);
+  paintFrom();
 
   el.play.setAttribute("aria-label", s?.playing ? "Pause" : "Play");
   el.dockPlay.setAttribute("aria-label", s?.playing ? "Pause" : "Play");
@@ -720,7 +786,7 @@ async function loadNextUp() {
 
 async function planAhead() {
   const { id, item } = state;
-  if (plan?.id === id || !radioWanted()) return;
+  if (plan?.id === id || !radioWanted() || onDj()) return; // the DJ chooses its own songs
   plan = { id, list: [], sent: false };
   const mine = plan;
   const list = await radio.similar(item);
@@ -736,7 +802,7 @@ async function planAhead() {
 // shortly before the end: put the next similar song into the queue
 function keepGoing() {
   if (!plan?.list.length || plan.sent || plan.id !== state?.id || !state.playing || state.repeat !== "off") return;
-  if (!radioWanted() || state.duration - currentPosition() > 12000) return;
+  if (!radioWanted() || onDj() || state.duration - currentPosition() > 12000) return;
   plan.sent = true;
   api.addToQueue(plan.list[0].uri, deviceId()).then(() => {
     upcoming = plan.list[0].name ? [plan.list[0]] : [];
@@ -1468,14 +1534,11 @@ async function loadRecent() {
     if (api !== from) return;
     home.setRecent(r?.items || []);
     lastUsed = new Map();
-    heardFrom = new Map();
     for (const { track, context } of r?.items || []) {
       if (!track) continue;
       recentTracks.set(track.uri, track);
       if (!context?.uri) continue;
       if (!lastUsed.has(context.uri)) lastUsed.set(context.uri, lastUsed.size);
-      const songs = heardFrom.get(context.uri) || [];
-      if (!songs.some((t) => t.uri === track.uri)) heardFrom.set(context.uri, [...songs, track]);
     }
     library.redraw();
     history = r?.items || [];

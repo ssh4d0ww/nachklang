@@ -72,6 +72,24 @@ const sdk = await page.evaluate(
     })
 );
 console.log("spotify player:", sdk);
+// Spotify's playlist window: do the songs show up, and does a click arrive?
+await page.evaluate(async () => {
+  const { showPlaylist } = await import("./js/embed.js");
+  const box = Object.assign(document.createElement("div"), { id: "try" });
+  box.style.cssText = "position:fixed;inset:0;z-index:99";
+  document.body.append(box);
+  window.picks = [];
+  showPlaylist(box, "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M", (uri) => window.picks.push(uri)).catch((e) => window.picks.push(String(e)));
+});
+await page.waitForTimeout(9000);
+const inside = page.frames().find((f) => f.url().includes("/embed/playlist/"));
+console.log("embed songs:", await inside?.locator('[aria-label="Track list"] li, ol li').count().catch((e) => e.message));
+await inside?.locator("ol li button, li button").nth(2).click({ timeout: 5000 }).catch((e) => console.log("embed click:", e.message.slice(0, 200)));
+await page.waitForTimeout(4000);
+await page.screenshot({ path: `${out}/embed.png` });
+console.log("embed picks:", JSON.stringify(await page.evaluate(() => window.picks)));
+console.log("embed errors:", errors.splice(0));
+await page.evaluate(() => document.querySelector("#try").remove());
 await page.click("#btn-demo");
 await page.waitForTimeout(4000);
 await page.screenshot({ path: `${out}/app.png` });

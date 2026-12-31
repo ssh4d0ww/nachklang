@@ -10,6 +10,7 @@ const DAY = 24 * 3600e3;
 const MAX = 40; // playlists that were only played, not added by hand
 
 export const DJ = "37i9dQZF1EYkqdzj48dyYq";
+export const DJ_URI = `spotify:playlist:${DJ}`;
 export const bySpotify = (id) => String(id).startsWith("37i9dQZ");
 
 // "https://open.spotify.com/intl-de/playlist/<id>?si=..." or "spotify:playlist:<id>"

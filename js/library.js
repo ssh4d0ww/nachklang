@@ -5,7 +5,8 @@
 import { glide } from "./ui.js";
 import { icon } from "./icons.js";
 import { fly, landed } from "./motion.js";
-import { parseLink } from "./links.js";
+import { showPlaylist } from "./embed.js";
+import { DJ, DJ_URI, parseLink } from "./links.js";
 import { store } from "./store.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -40,6 +41,7 @@ export function createLibrary(ctx) {
   const clearBtn = document.querySelector("#search-clear");
 
   let stack = [];
+  let names = new Map(); // uri -> title, for "playing from ..."
   let ahead = []; // where "forward" leads after going back
   let home = null; // { playlists, albums, liked, shows, artists, me, at }
   let chip = ""; // only this kind in the sidebar
@@ -151,7 +153,38 @@ export function createLibrary(ctx) {
       root.append(ctx.settings());
       return;
     }
+    if (view.kind === "dj") return renderDj(view, t);
     return renderDetail(view, t);
+  }
+
+  // The DJ: the API can neither start it nor describe it, but it sees what is
+  // playing and what comes next, and it can move the DJ to this device.
+  async function renderDj(view, t) {
+    const dj = ctx.dj();
+    const main = !dj.on
+      ? `<a class="btn-pill primary" href="${DJ_URI}" data-action="dj">${icon("play")}<span>Start the DJ</span></a>`
+      : dj.here
+        ? `<button class="btn-pill primary" data-action="toggle">${icon(dj.playing ? "pause" : "play")}<span>${dj.playing ? "Pause" : "Play"}</span></button>`
+        : `<button class="btn-pill primary" data-action="dj-here">${icon("device")}<span>Play in Nachklang</span></button>`;
+    const note = !dj.on
+      ? "The DJ can only be started by Spotify itself. As soon as it plays, Nachklang brings the music over here."
+      : dj.talking ? "The DJ is talking…" : dj.here ? "" : `Playing on ${esc(dj.device)}.`;
+    const paint = (songs) => {
+      root.innerHTML = `${backBar()}
+        <div class="detail-head"><span class="thumb detail-cover dj-thumb${dj.talking ? " is-talking" : ""}"><i></i></span>
+          <div class="detail-text"><div class="detail-kind">Made by Spotify</div><h3>DJ</h3><p>${dj.on ? "On air" : "Your music, with a host"}</p></div></div>
+        <div class="detail-actions">${main}</div>
+        ${note ? `<p class="notice">${note}</p>` : ""}
+        <ul class="track-list">${songs}</ul>`;
+      ctx.highlight();
+    };
+    if (!root.querySelector(".dj-thumb")) paint("");
+    const q = dj.on ? await ctx.api().queue().catch(() => null) : null;
+    if (done(t)) return;
+    const next = (q?.queue || []).filter((x) => x?.uri && x.uri !== q.currently_playing?.uri);
+    view.tracks = [q?.currently_playing, ...next].filter(Boolean);
+    const first = q?.currently_playing ? 1 : 0;
+    paint(view.tracks.map((x, i) => (i === first ? `<li class="list-label">Up next</li>` : i < first ? `<li class="list-label">Now playing</li>` : "") + trackRow(x, i)).join(""));
   }
 
   const done = (t) => t !== token;
@@ -173,6 +206,7 @@ export function createLibrary(ctx) {
       <button class="row" data-play="${i}" data-uri="${esc(t.uri)}">
         ${lead}
         <span class="row-text"><div class="row-title">${esc(t.name)}</div><div class="row-sub">${esc(t.type === "episode" ? t.show?.name : artistNames(t))}</div></span>
+        ${t.album?.name ? `<span class="row-album">${esc(t.album.name)}</span>` : ""}
         <span class="row-meta">${fmt(t.duration_ms)}</span>
       </button>
       <button class="icon-btn row-add" data-queue="${esc(t.uri)}" aria-label="Add to queue">${icon("plus")}</button>
@@ -233,6 +267,7 @@ export function createLibrary(ctx) {
       ...(home.artists?.items || []).filter(Boolean).map((a) => ({ kind: "artist", id: a.id, img: pickImage(a.images, 120), title: a.name, by: "" })),
     ];
     const rank = (x) => ctx.recency(`spotify:${x.kind}:${x.id}`);
+    names = new Map(all.map((x) => [`spotify:${x.kind}:${x.id}`, x.title]));
     return all.map((x, i) => [x, rank(x), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([x]) => x);
   }
 
@@ -264,6 +299,7 @@ export function createLibrary(ctx) {
   }
 
   async function openLink({ kind, id }) {
+    if (id === DJ) return openDj();
     if (kind === "playlist" || kind === "album" || kind === "artist" || kind === "show") {
       stack = [];
       return push({ kind, id, meta: kind === "playlist" ? findPlaylist(id) : null, preview: {} });
@@ -329,6 +365,10 @@ export function createLibrary(ctx) {
     if (top()?.kind !== "stats") push({ kind: "stats", title: "Your listening" });
   }
 
+  function openDj() {
+    if (top()?.kind !== "dj") push({ kind: "dj", id: DJ, title: "DJ" });
+  }
+
   function openSettings() {
     if (top()?.kind !== "settings") push({ kind: "settings", title: "Settings" });
   }
@@ -350,7 +390,7 @@ export function createLibrary(ctx) {
       ? `<li class="list-label">Albums &amp; singles</li>${view.albums.length ? view.albums.map(albumRow).join("") : `<li class="list-empty small">No albums found.</li>`}`
       : view.tracks.length
         ? view.tracks.map((x, i) => trackRow(x, i, { number: view.kind === "album" })).join("")
-        : view.notice ? "" : `<li class="list-empty small">Nothing in here yet.</li>`;
+        : view.notice || view.closed ? "" : `<li class="list-empty small">Nothing in here yet.</li>`;
     root.innerHTML = `${backBar()}
       <div class="detail-head">
         ${detailCover(view, view.image)}
@@ -368,7 +408,14 @@ export function createLibrary(ctx) {
       ${view.notice ? `<p class="notice">${esc(view.notice)}</p>` : ""}
       <ul class="track-list">${list}
         ${view.next ? `<li><button class="more-btn" data-more="detail">Load more</button></li>` : ""}
-      </ul>`;
+      </ul>${view.closed ? `<div class="embed" id="embed"></div>` : ""}`;
+    if (view.closed) {
+      const box = root.querySelector("#embed");
+      showPlaylist(box, view.uri, (song) => {
+        const inside = song.startsWith("spotify:track:") || song.startsWith("spotify:episode:");
+        ctx.play({ context_uri: view.uri, ...(inside ? { offset: { uri: song } } : {}) }).then(ctx.played, ctx.handleError);
+      }).catch((e) => box.isConnected && (box.outerHTML = `<p class="list-empty small">${esc(e.message)}</p>`));
+    }
     ctx.highlight();
   }
 
@@ -419,8 +466,9 @@ export function createLibrary(ctx) {
         view.offset = 50;
       } catch (e) {
         if (e.status !== 403 && e.status !== 404) throw e;
-        view.tracks = ctx.heardFrom(view.uri);
-        view.notice = `Spotify does not show other apps what is inside this playlist. You can still play it.${view.tracks.length ? " These songs from it you heard lately:" : ""}`;
+        // Spotify's own window shows the songs instead
+        view.closed = /^[A-Za-z0-9]{22}$/.test(view.id);
+        if (!view.closed) view.notice = "Spotify does not show other apps what is inside this playlist. You can still play it.";
       }
     } else if (view.kind === "show") {
       const [show, res] = await Promise.all([api.show(view.id), api.showEpisodes(view.id, 0)]);
@@ -486,6 +534,10 @@ export function createLibrary(ctx) {
       if (view.kind === "stats") {
         // the other favorites follow
         await ctx.play({ uris: tracks.map((x) => x.uri), offset: { position: index ?? 0 } });
+      } else if (view.kind === "dj") {
+        // jump ahead to the clicked song
+        for (let i = 0; i < Math.min(index, 20); i++) await ctx.api().next(ctx.deviceId());
+        ctx.settle();
       } else if (view.kind === "search") {
         await ctx.playSong(track);
       } else if (track?.type === "episode") {
@@ -524,8 +576,11 @@ export function createLibrary(ctx) {
   }
 
   const onClick = async (e) => {
-    const t = e.target.closest("button");
+    const t = e.target.closest("button, a[data-action]");
     if (!t) return;
+    if (t.dataset.action === "dj") return ctx.awaitDj(e);
+    if (t.dataset.action === "dj-here") return ctx.djHere();
+    if (t.dataset.action === "toggle") return ctx.togglePlay();
     if (t.matches("[data-back]")) {
       back();
     } else if (t.dataset.open) {
@@ -622,7 +677,9 @@ export function createLibrary(ctx) {
   });
 
   return {
-    show, reset, open, openStats, openSettings, goHome, playEntity, openLink, forward,
+    show, reset, open, openStats, openSettings, goHome, playEntity, openLink, openDj, forward,
+    nameOf: (uri) => names.get(uri) || "",
+    refreshDj: () => top()?.kind === "dj" && renderDj(top(), ++token),
     back: () => stack.length && back(),
     redraw: () => home && renderOverview(),
     owned: () => home?.playlists && new Set(home.playlists.map((p) => p.id)),

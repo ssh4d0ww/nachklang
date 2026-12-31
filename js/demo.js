@@ -1,3 +1,4 @@
+import { DJ_URI } from "./links.js";
 // Demo mode: pretends to be the Spotify Web API.
 // Returns objects in the same format so the app runs the same code.
 // Titles, artists, playlists and covers are all made up.
@@ -128,6 +129,7 @@ export function createDemoApi() {
   function contextList(uri) {
     const [, kind, id] = uri.split(":");
     if (kind === "album") return TRACKS.map((t, i) => [t, i]).filter(([t]) => `dalb${t.a}` === id).map(([, i]) => i);
+    if (uri === DJ_URI) return [7, 2, 5, 0, 8, 3, 6, 1];
     if (kind === "playlist") return PLAYLISTS[Number(id.replace("dpl", ""))]?.tracks.slice() || null;
     if (kind === "artist") return TRACKS.map((t, i) => [t, i]).filter(([t]) => `dart${t.a}` === id).map(([, i]) => i);
     if (uri.endsWith(":collection")) return [...s.liked].map((u) => byUri.get(u));
