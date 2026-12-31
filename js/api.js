@@ -92,6 +92,7 @@ export function createSpotifyApi() {
     playlistItems: (id, offset = 0) => request("GET", `/playlists/${id}/items`, { query: { limit: 50, offset, additional_types: "track,episode" } }),
     savedTracks: (offset = 0) => request("GET", "/me/tracks", { query: { limit: 50, offset } }),
     savedAlbums: (offset = 0) => request("GET", "/me/albums", { query: { limit: 50, offset } }),
+    savedShows: () => request("GET", "/me/shows", { query: { limit: 20 } }),
     album: (id) => request("GET", `/albums/${id}`),
     albumTracks: (id, offset = 0) => request("GET", `/albums/${id}/tracks`, { query: { limit: 50, offset } }),
     artist: (id) => request("GET", `/artists/${id}`),

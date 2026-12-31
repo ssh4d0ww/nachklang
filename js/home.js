@@ -4,11 +4,13 @@ import { icon } from "./icons.js";
 import { coverTint } from "./color.js";
 import { pickImage } from "./library.js";
 import { flipTo, motionOn, setTitle } from "./motion.js";
+import { glide } from "./ui.js";
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-const MAX_CARDS = 8;
+const MAX_CARDS = 12;
+const FILTERS = [["all", "All"], ["playlist", "Playlists"], ["album", "Albums"], ["show", "Podcasts"]];
 
 const preload = (url) =>
   new Promise((resolve) => {
@@ -33,6 +35,8 @@ export function createHome(ctx) {
     play: $("#hero-play"),
     cover: $("#hero-cover"),
     img: $("#hero-img"),
+    strip: $("#week-strip"),
+    filter: $("#lib-filter"),
     cards: $("#cards"),
     shelf: $("#shelf"),
     recent: $("#recent-section"),
@@ -108,19 +112,40 @@ export function createHome(ctx) {
     </div>`;
   }
 
-  function setLibrary({ playlists, albums, likedTotal }) {
-    const list = [
+  let library = []; // everything that can become a card
+  let filter = "all";
+
+  function setLibrary({ playlists, albums, shows, likedTotal }) {
+    library = [
       { kind: "liked", title: "Liked Songs", sub: `${likedTotal} songs` },
       ...playlists.map((p) => ({ kind: "playlist", id: p.id, img: pickImage(p.images, 120), title: p.name, sub: p.owner?.display_name || "Playlist" })),
       ...albums.map((a) => ({ kind: "album", id: a.id, img: pickImage(a.images, 120), title: a.name, sub: (a.artists || []).map((x) => x.name).join(", ") })),
-    ].slice(0, MAX_CARDS);
+      ...shows.map((p) => ({ kind: "show", id: p.id, img: pickImage(p.images, 120), title: p.name, sub: p.publisher || "Podcast" })),
+    ];
+    const has = (k) => k === "all" || library.some((x) => x.kind === k);
+    if (!has(filter)) filter = "all";
+    el.filter.innerHTML = FILTERS.filter(([k]) => has(k)).map(([k, l]) => `<button data-filter="${k}" aria-pressed="${k === filter}">${l}</button>`).join("");
+    el.filter.hidden = el.filter.children.length < 3;
+    glide(el.filter, "filter");
     // the cards pop in one after another, but only the first time
-    el.cards.classList.toggle("is-entering", !!el.cards.querySelector(".skeleton"));
-    el.cards.innerHTML = list.map(card).join("");
-    [...el.cards.children].forEach((c, i) => c.style.setProperty("--i", i));
+    showCards(!!el.cards.querySelector(".skeleton"));
+  }
+
+  function showCards(enter) {
+    const list = library.filter((x) => filter === "all" || x.kind === filter || (filter === "playlist" && x.kind === "liked"));
+    // podcasts are at the end of the list, but should not be missing
+    const some = filter === "all" ? [...list.filter((x) => x.kind !== "show").slice(0, MAX_CARDS - Math.min(2, list.filter((x) => x.kind === "show").length)), ...list.filter((x) => x.kind === "show")] : list;
+    el.cards.classList.toggle("is-entering", enter);
+    el.cards.innerHTML = some.slice(0, filter === "all" ? MAX_CARDS : 24).map(card).join("");
+    [...el.cards.children].forEach((c, i) => c.style.setProperty("--i", Math.min(i, 12)));
     entered(el.cards);
     markCurrent();
     for (const node of el.cards.querySelectorAll(".card[data-img]")) paint(node, node.dataset.img);
+  }
+
+  function setStrip(html) {
+    if (el.strip.innerHTML !== html) el.strip.innerHTML = html;
+    el.strip.hidden = !html;
   }
 
   // give a card the color of its own cover
@@ -159,10 +184,20 @@ export function createHome(ctx) {
     const node = e.target.closest(".card[data-kind]");
     if (!node) return;
     const { kind, id } = node.dataset;
-    if (!e.target.closest(".card-play")) return ctx.open(kind, id, node);
+    // podcasts have no page of their own, they simply play
+    if (!e.target.closest(".card-play") && kind !== "show") return ctx.open(kind, id, node);
     if (node.classList.contains("is-current")) return ctx.togglePlay();
     ctx.playEntity(kind, id);
   });
+  el.filter.addEventListener("click", (e) => {
+    const next = e.target.closest("[data-filter]")?.dataset.filter;
+    if (!next || next === filter) return;
+    filter = next;
+    for (const b of el.filter.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.filter === next));
+    glide(el.filter, "filter");
+    showCards(true);
+  });
+  el.strip.addEventListener("click", ctx.openStats);
   el.shelf.addEventListener("click", (e) => {
     const tile = e.target.closest(".tile");
     if (tile) ctx.playRecent(tile.dataset.uri, recentContext.get(tile.dataset.uri));
@@ -178,5 +213,5 @@ export function createHome(ctx) {
   }
 
   greet();
-  return { cardCover, greet, setName, setState, setLibrary, setRecent, reset };
+  return { cardCover, greet, setName, setState, setLibrary, setRecent, setStrip, reset };
 }

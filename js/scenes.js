@@ -350,7 +350,7 @@ export function createScenes(canvas, { fixed = null } = {}) {
     const dt = step(moving);
     // Several frames in a row come late for this display: draw fewer pixels.
     if (dt > 4) best = Math.min(17, best + 0.01, Math.max(dt, 5));
-    slow = dt > best * 1.6 && dt < 200 ? slow + 1 : Math.max(0, slow - 1.5);
+    slow = dt > best * 1.6 && dt < 200 ? slow + Math.min(4, dt / best - 0.6) : Math.max(0, slow - 1.5);
     if (slow > 30 && scale > 0.4) {
       scale *= 0.82;
       slow = 0;

@@ -9,8 +9,8 @@ export const isDesktop = !!T;
 const KEEP_KEY = "nk.keepInTray";
 
 export const listenForLogin = () => T.core.invoke("login_listen");
-export const trackFacts = (track) => T.core.invoke("track_facts", track);
-export const similarSongs = (track) => T.core.invoke("similar_songs", track);
+export const trackFacts = (ids) => T.core.invoke("track_facts", { ids });
+export const similarSongs = (seeds) => T.core.invoke("similar_songs", { seeds });
 export const waitForLogin = (url) => T.core.invoke("login_wait", { url });
 
 // actions: { toggle, next, previous }

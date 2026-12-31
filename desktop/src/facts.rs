@@ -1,89 +1,24 @@
-// Tempo and loudness of a track. Spotify does not share them with small apps
-// and forbids analyzing its audio, so we ask two public databases: ReccoBeats
-// knows Spotify's track ids, Deezer's catalog fills the gaps. Only the id, the
-// title and the artist are sent.
+// Questions to ReccoBeats, a free music database that knows Spotify's track
+// ids: tempo and loudness of tracks, and songs that go well together. Only the
+// ids are sent.
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-pub(crate) const API: &str = "https://api.deezer.com";
+const API: &str = "https://api.reccobeats.com/v1";
+const MAX_IDS: usize = 8;
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, Clone, Default)]
 pub struct Facts {
-    pub bpm: Option<f64>,
-    /// loudness in dB, about the same scale as LUFS
-    pub loudness: Option<f64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Results {
-    #[serde(default)]
-    pub(crate) data: Vec<Hit>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Hit {
-    pub(crate) id: u64,
-    pub(crate) title: String,
-    duration: f64,
-    pub(crate) artist: Artist,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Artist {
-    #[serde(default)]
-    pub(crate) id: u64,
-    pub(crate) name: String,
-}
-
-#[derive(Deserialize)]
-struct Detail {
     bpm: Option<f64>,
-    gain: Option<f64>,
-}
-
-impl Facts {
-    fn new(bpm: Option<f64>, loudness: Option<f64>) -> Self {
-        Facts { bpm: bpm.filter(|b| (40.0..=260.0).contains(b)), loudness: loudness.filter(|l| (-40.0..0.0).contains(l)) }
-    }
-
-    fn complete(&self) -> bool {
-        self.bpm.is_some() && self.loudness.is_some()
-    }
-
-    fn fill(&mut self, other: Facts) {
-        self.bpm = self.bpm.or(other.bpm);
-        self.loudness = self.loudness.or(other.loudness);
-    }
-}
-
-/// Unknown values are null. Only fails if nothing was found and a database
-/// could not be reached, so that the app asks again next time.
-#[tauri::command(async)]
-pub fn track_facts(id: String, title: String, artist: String, seconds: f64) -> Result<Facts, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(8))).build().into();
-    let mut facts = Facts::new(None, None);
-    let mut problem = None;
-    match from_reccobeats(&agent, &id) {
-        Ok(found) => facts.fill(found),
-        Err(e) => problem = Some(e.to_string()),
-    }
-    if !facts.complete() {
-        match from_deezer(&agent, &title, &artist, seconds) {
-            Ok(found) => facts.fill(found),
-            Err(e) => problem = Some(e.to_string()),
-        }
-    }
-    match problem {
-        Some(e) if facts.bpm.is_none() => Err(e),
-        _ => Ok(facts),
-    }
+    /// loudness in dB, about the same scale as LUFS
+    loudness: Option<f64>,
 }
 
 #[derive(Deserialize)]
-struct Features {
-    #[serde(default)]
-    content: Vec<Feature>,
+struct List<T> {
+    #[serde(default = "Vec::new")]
+    content: Vec<T>,
 }
 
 #[derive(Deserialize)]
@@ -92,96 +27,104 @@ struct Feature {
     loudness: Option<f64>,
 }
 
-fn from_reccobeats(agent: &ureq::Agent, id: &str) -> Result<Facts, ureq::Error> {
-    let features: Features = agent.get("https://api.reccobeats.com/v1/audio-features").query("ids", id).call()?.body_mut().read_json()?;
-    let first = features.content.into_iter().next();
-    Ok(first.map_or(Facts::new(None, None), |f| Facts::new(f.tempo, f.loudness)))
+#[derive(Deserialize)]
+struct Track {
+    href: Option<String>,
 }
 
-fn from_deezer(agent: &ureq::Agent, title: &str, artist: &str, seconds: f64) -> Result<Facts, ureq::Error> {
-    let results: Results = agent
-        .get(format!("{API}/search"))
-        .query("q", format!("{artist} {}", without_guests(title)))
-        .query("limit", "25")
-        .call()?
-        .body_mut()
-        .read_json()?;
-    // the same recording is often listed several times and not every entry has
-    // a tempo, so look at a few of them
-    let mut facts = Facts::new(None, None);
-    for id in matches(&results.data, title, artist, seconds).into_iter().take(5) {
-        let detail: Detail = agent.get(format!("{API}/track/{id}")).call()?.body_mut().read_json()?;
-        facts.fill(Facts::new(detail.bpm, detail.gain));
-        if facts.complete() {
-            break;
+fn ask<T: DeserializeOwned>(path: &str, query: &[(&str, &str)]) -> Result<Vec<T>, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(8))).build().into();
+    let answer = agent.get(format!("{API}{path}")).query_pairs(query.iter().copied()).call();
+    match answer {
+        Ok(mut r) => r.body_mut().read_json::<List<T>>().map(|l| l.content).map_err(|e| e.to_string()),
+        // it does not know this track
+        Err(ureq::Error::StatusCode(400 | 404)) => Ok(vec![]),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+// the same question for several ids at once, answers in the same order
+fn ask_each<T: Send, F: Fn(&str) -> Result<T, String> + Sync>(ids: &[String], question: F) -> Vec<Result<T, String>> {
+    std::thread::scope(|s| {
+        let jobs: Vec<_> = ids.iter().map(|id| s.spawn(|| question(id))).collect();
+        jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| Err("failed".into()))).collect()
+    })
+}
+
+// fails only if there was no answer at all, so that the app asks again later
+fn or_error<T: Default>(answers: Vec<Result<T, String>>) -> Result<Vec<T>, String> {
+    if let Some(Err(e)) = answers.first() {
+        if answers.iter().all(Result::is_err) {
+            return Err(e.clone());
         }
     }
-    Ok(facts)
+    Ok(answers.into_iter().map(Result::unwrap_or_default).collect())
 }
 
-// Guests are written differently everywhere: "Song (feat. X)", "Song [with X]"
-pub(crate) fn without_guests(title: &str) -> String {
-    let lower = title.to_lowercase();
-    // lowercasing can change the length of rare letters, then keep the title
-    if lower.len() != title.len() {
-        return title.into();
+fn facts(f: &Feature) -> Facts {
+    Facts { bpm: f.tempo.filter(|b| (40.0..=260.0).contains(b)), loudness: f.loudness.filter(|l| (-40.0..0.0).contains(l)) }
+}
+
+/// One answer per id; unknown values are null.
+#[tauri::command(async)]
+pub fn track_facts(ids: Vec<String>) -> Result<Vec<Facts>, String> {
+    let ids = &ids[..ids.len().min(MAX_IDS)];
+    or_error(ask_each(ids, |id| Ok(ask::<Feature>("/audio-features", &[("ids", id)])?.first().map(facts).unwrap_or_default())))
+}
+
+/// Spotify ids of songs that go well with these ones. Can be empty.
+#[tauri::command(async)]
+pub fn similar_songs(seeds: Vec<String>) -> Result<Vec<String>, String> {
+    let seeds = &seeds[..seeds.len().min(5)];
+    let lists = or_error(ask_each(seeds, |id| {
+        let tracks: Vec<Track> = ask("/track/recommendation", &[("size", "30"), ("seeds", id)])?;
+        Ok(tracks.iter().filter_map(|t| spotify_id(t.href.as_deref()?)).collect::<Vec<_>>())
+    }))?;
+    Ok(take_turns(lists, 40))
+}
+
+fn take_turns(lists: Vec<Vec<String>>, max: usize) -> Vec<String> {
+    let mut all: Vec<String> = vec![];
+    for i in 0..lists.iter().map(Vec::len).max().unwrap_or(0) {
+        for id in lists.iter().filter_map(|l| l.get(i)) {
+            if all.len() < max && !all.contains(id) {
+                all.push(id.clone());
+            }
+        }
     }
-    let start = ["(feat", "[feat", "(ft.", "[ft.", "(with ", "[with ", " feat. ", " ft. "].iter().filter_map(|m| lower.find(m)).min();
-    let Some(start) = start.filter(|s| *s > 0 && title.is_char_boundary(*s)) else {
-        return title.into();
-    };
-    // keep what follows the bracket, e.g. "- Slowed"
-    let rest = match lower.as_bytes()[start] {
-        b'(' | b'[' => title.get(start..).and_then(|t| t.find([')', ']']).map(|end| &t[end + 1..])).unwrap_or(""),
-        _ => "",
-    };
-    format!("{}{}", &title[..start], rest)
+    all
 }
 
-// "BLUFF - Slowed" and "Bluff (slowed)" are the same title
-pub(crate) fn plain(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
-}
-
-// Slowed and sped-up versions have the same name parts but another tempo, so
-// title, artist and length all have to fit.
-pub(crate) fn matches(hits: &[Hit], title: &str, artist: &str, seconds: f64) -> Vec<u64> {
-    let (title, artist) = (plain(&without_guests(title)), plain(artist));
-    hits.iter()
-        .filter(|h| plain(&without_guests(&h.title)) == title && (h.duration - seconds).abs() <= 3.0)
-        .filter(|h| {
-            let a = plain(&h.artist.name);
-            !a.is_empty() && (a.contains(&artist) || artist.contains(&a))
-        })
-        .map(|h| h.id)
-        .collect()
+// "https://open.spotify.com/track/<id>"
+fn spotify_id(href: &str) -> Option<String> {
+    let id = href.split("/track/").nth(1)?.split(['?', '/']).next()?;
+    (id.len() == 22 && id.chars().all(|c| c.is_ascii_alphanumeric())).then(|| id.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn hit(id: u64, title: &str, artist: &str, duration: f64) -> Hit {
-        Hit { id, title: title.into(), duration, artist: Artist { id: 0, name: artist.into() } }
+    #[test]
+    fn reads_ids_from_links() {
+        assert_eq!(spotify_id("https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b?si=x").as_deref(), Some("0VjIjW4GlUZAMYd2vXMi3b"));
+        assert_eq!(spotify_id("https://example.com/nothing"), None);
     }
 
     #[test]
-    fn finds_the_same_version() {
-        let hits = [hit(1, "Bluff", "DJ Javi26", 98.0), hit(2, "Bluff (Slowed)", "Dj Javi26", 121.0)];
-        assert_eq!(matches(&hits, "BLUFF - Slowed", "DJ Javi26", 120.0), [2]);
+    fn mixes_the_lists() {
+        let l = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        assert_eq!(take_turns(vec![l("a b c"), l("x a")], 9), l("a x b c"));
     }
 
     #[test]
-    fn rejects_other_tracks() {
-        let hits = [hit(1, "Bluff", "Somebody", 120.0), hit(2, "Bluff", "DJ Javi26", 150.0)];
-        assert!(matches(&hits, "Bluff", "DJ Javi26", 120.0).is_empty());
+    fn drops_impossible_values() {
+        assert_eq!(facts(&Feature { tempo: Some(0.0), loudness: Some(-7.5) }), Facts { bpm: None, loudness: Some(-7.5) });
     }
 
     #[test]
-    fn ignores_guests() {
-        let hits = [hit(1, "Money Remix", "Amaarae", 208.0), hit(2, "Money Remix [feat. X]", "Amaarae", 209.0)];
-        assert_eq!(matches(&hits, "Money Remix (feat. X and Y)", "Amaarae", 208.0), [1, 2]);
-        assert_eq!(without_guests("Money (feat. X) - Slowed"), "Money  - Slowed");
-        assert_eq!(without_guests("Dancing With Myself"), "Dancing With Myself");
+    fn one_answer_is_enough() {
+        assert_eq!(or_error(vec![Err("offline".to_string()), Ok(1)]), Ok(vec![0, 1]));
+        assert_eq!(or_error::<i32>(vec![Err("offline".into())]), Err("offline".into()));
     }
 }

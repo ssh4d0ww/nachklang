@@ -172,11 +172,11 @@ export function createLibrary(ctx) {
     if (!home) {
       if (!list.children.length) list.innerHTML = `<ul class="track-list">${skeleton(7)}</ul>`;
       const api = ctx.api();
-      const [pl, al, li] = await Promise.allSettled([api.myPlaylists(0), api.savedAlbums(0), api.savedTracks(0)]);
+      const [pl, al, li, sh] = await Promise.allSettled([api.myPlaylists(0), api.savedAlbums(0), api.savedTracks(0), api.savedShows()]);
       if (t !== listToken) return;
       const val = (r) => (r.status === "fulfilled" ? r.value : null);
       home = {
-        playlists: val(pl), albums: val(al), liked: val(li), at: Date.now(),
+        playlists: val(pl), albums: val(al), liked: val(li), shows: val(sh), at: Date.now(),
         playlistError: pl.status === "rejected" ? pl.reason?.message || "Error" : null,
         error: [pl, al, li].every((r) => r.status === "rejected") ? pl.reason : null,
       };
@@ -199,7 +199,8 @@ export function createLibrary(ctx) {
     const playlistError = !home.playlists && home.playlistError ? `<li class="list-empty small">Playlists could not be loaded: ${esc(home.playlistError)}</li>` : "";
     const albums = (home.albums?.items || []).map((e) => e?.album).filter(Boolean);
     const likedTotal = home.liked?.total ?? 0;
-    ctx.overview({ playlists, albums, likedTotal });
+    const shows = (home.shows?.items || []).map((e) => e?.show).filter(Boolean);
+    ctx.overview({ playlists, albums, shows, likedTotal });
     list.innerHTML = `<ul class="track-list">
         <li><button class="row" data-open="liked:">
           <span class="thumb liked-thumb">${icon("heartFilled")}</span>

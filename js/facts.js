@@ -1,11 +1,17 @@
 // Tempo and loudness of tracks, looked up once and then remembered.
-// Only in the desktop app: browsers may not ask the databases directly.
+// Spotify does not share them with small apps and forbids analyzing its audio,
+// so the desktop app asks ReccoBeats, which knows Spotify's track ids.
+// Slowed and sped-up versions are often missing there. Then another version of
+// the same song helps: twice as long means half the tempo.
 import { isDesktop, trackFacts } from "./desktop.js";
 import { store } from "./store.js";
+import { base, isRemix, isRetimed, plain } from "./titles.js";
 
-const KEY = "nk.facts"; // { trackId: [bpm or 0, loudness or 0] }
+const KEY = "nk.facts2"; // { trackId: [bpm or 0, loudness or 0, 1 if calculated from another version] }
 const OFF = "nk.factsOff";
 const MAX = 1500;
+
+store.set("nk.facts", ""); // values from an older source
 
 let cache = null;
 
@@ -22,24 +28,58 @@ export const factsAvailable = isDesktop;
 export const factsWanted = () => isDesktop && store.get(OFF) !== "yes";
 export const setFactsWanted = (on) => store.set(OFF, on ? "no" : "yes");
 
-const pack = (f) => ({ bpm: f?.[0] || null, loudness: f?.[1] || null });
+const pack = (f) => ({ bpm: f?.[0] || null, loudness: f?.[1] || null, approx: !!f?.[2] });
 
 // what we already know, without asking anyone
 export const knownFacts = (id) => pack(factsWanted() ? all()[id] : null);
 
-export async function lookUp(track) {
-  if (!factsWanted() || !track?.id || track.item?.type === "episode") return pack(null);
+// the tempo this listener usually hears, for tracks nobody knows
+export function typicalTempo() {
+  const list = Object.values(all()).map((f) => f[0]).filter(Boolean).sort((a, b) => a - b);
+  return list.length > 4 ? Math.round(list[list.length >> 1]) : 120;
+}
+
+// Other entries of the same song. tempo: factor from their tempo to ours.
+export function versions(track, candidates) {
+  const list = [];
+  for (const c of candidates) {
+    if (!c?.id || c.id === track.id || base(c.name) !== base(track.name)) continue;
+    if (!c.artists?.some((a) => track.artists.some((b) => plain(a.name) === plain(b.name)))) continue;
+    const ratio = c.duration_ms / track.duration_ms;
+    if (plain(c.name) === plain(track.name) && Math.abs(c.duration_ms - track.duration_ms) < 2000) list.push({ id: c.id, tempo: 1, exact: true });
+    else if (isRemix(c.name) !== isRemix(track.name)) continue;
+    else if (isRetimed(c.name) || isRetimed(track.name)) {
+      if (ratio > 0.5 && ratio < 1.9) list.push({ id: c.id, tempo: ratio, exact: false });
+    } else list.push({ id: c.id, tempo: 1, exact: false }); // shorter or longer cut
+  }
+  return list.sort((a, b) => b.exact - a.exact).slice(0, 8);
+}
+
+async function search(item, findTracks) {
+  const [own] = await trackFacts([item.id]);
+  if (own?.bpm) return [own.bpm, own.loudness || 0, 0];
+  const title = item.name.replace(/\(.*?\)|\[.*?\]|\s-\s.*$/g, "").trim() || item.name;
+  const found = await findTracks(`${title} ${item.artists?.[0]?.name || ""}`, 10).catch(() => null);
+  const others = versions(item, found?.tracks?.items || []);
+  const facts = others.length ? await trackFacts(others.map((o) => o.id)) : [];
+  const i = facts.findIndex((f) => f?.bpm);
+  if (i < 0) return [0, own?.loudness || 0, 0];
+  const bpm = Math.round(facts[i].bpm * others[i].tempo * 10) / 10;
+  return [bpm, own?.loudness || facts[i].loudness || 0, others[i].exact ? 0 : 1];
+}
+
+export async function lookUp(track, findTracks) {
+  if (!factsWanted() || !track?.id || !track.item || track.item.type === "episode") return pack(null);
   const facts = all();
   if (!facts[track.id]) {
-    const artist = track.item?.artists?.[0]?.name || track.artists;
     let found;
     try {
-      found = await trackFacts({ id: track.id, title: track.name, artist, seconds: track.duration / 1000 });
+      found = await search(track.item, findTracks);
     } catch (e) {
       console.info("Tempo lookup:", String(e));
       return pack(null); // offline or similar: try again next time
     }
-    facts[track.id] = [found?.bpm || 0, found?.loudness || 0];
+    facts[track.id] = found;
     const keys = Object.keys(facts);
     if (keys.length > MAX) delete facts[keys[0]];
     try {

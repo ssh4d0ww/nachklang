@@ -371,6 +371,9 @@ export function createDemoApi() {
       const i = Number(id.replace("dart", ""));
       return page([albums[i]]);
     },
+    async savedShows() {
+      return page([0, 4].map((i) => ({ show: { id: `s${i}`, uri: `spotify:show:s${i}`, name: ["Quiet Machines", "Late Signals"][i ? 1 : 0], publisher: "Made-up podcast", images: albums[i % albums.length].images } })));
+    },
     async similar(id) {
       await sleep(300);
       return items.filter((t) => t.id !== id).sort(() => Math.random() - 0.5);

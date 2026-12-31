@@ -14,7 +14,7 @@ import { createCinema } from "./cinema.js";
 import { createStats, record } from "./stats.js";
 import { hearts, nudge, rings, setupPlay } from "./play.js";
 import { createSpeaker, levelWanted, setLevelWanted, setSpeakerWanted, speakerWanted } from "./speaker.js";
-import { factsAvailable, factsWanted, knownFacts, lookUp, setFactsWanted } from "./facts.js";
+import { factsAvailable, factsWanted, knownFacts, lookUp, setFactsWanted, typicalTempo } from "./facts.js";
 import { createThemePicker, gradient, rgb, savedTheme, themeColors, THEMES } from "./themes.js";
 import { glide, growPanel, setupTips, shrinkPanel } from "./ui.js";
 import { createEcho } from "./echo.js";
@@ -139,11 +139,12 @@ const cinema = createCinema({
   toast: (t) => toast(t),
 });
 
-const looks = createLooks({ canvas: $("#look-canvas"), sheet: $("#sheet-looks"), cinema });
+const looks = createLooks({ canvas: $("#look-canvas"), heroCanvas: $("#hero-canvas"), sheet: $("#sheet-looks"), cinema });
 
 const radio = createRadio({ api: () => api, heard: () => trail.map((t) => t.id) });
 
 const home = createHome({
+  openStats: () => library.openStats(),
   open: (kind, id, source) => library.open(kind, id, source),
   playEntity: (kind, id, shuffle) => library.playEntity(kind, id, shuffle),
   playRecent: (uri, context) => playFromList(uri, context),
@@ -151,7 +152,7 @@ const home = createHome({
   openPlayer: (from) => openPlayer(from),
 });
 
-const echo = createEcho($("#echo"));
+const echo = createEcho($("#echo"), $("#hero-img"));
 const beat = createBeat({ button: $("#beat"), label: $("#beat-label"), clear: $("#beat-clear"), cover: el.cover, glow: $("#cover-glow") });
 const embedded = (() => {
   try {
@@ -603,11 +604,12 @@ async function applyFacts() {
   const track = state;
   if (!track?.id) return;
   const use = (f) => {
-    beat.setTempo(track.id, f.bpm);
+    beat.setTempo(track.id, f.bpm, f.approx);
     if (state?.id === track.id) speaker.setLoudness(f.loudness);
   };
+  beat.setFree(typicalTempo());
   use(knownFacts(track.id));
-  use(await lookUp(track));
+  use(await lookUp(track, (q, n) => api.findTracks(q, n)));
 }
 
 function onTrackChange() {
@@ -824,8 +826,9 @@ function tick() {
   const hit = beat.frame(currentPosition(), { playing: state.playing, visible: !cinema.isOpen() && el.player.classList.contains("np-open") });
   cinema.frame({ beat: hit, playing: state.playing });
   const npOpen = el.player.classList.contains("np-open");
-  looks.frame({ beat: hit, playing: state.playing, visible: npOpen && !cinema.isOpen() });
-  echo.frame(hit, { playing: state.playing, visible: !document.hidden && !el.home.hidden && !cinema.isOpen() && !npOpen && scroller().scrollTop < 320 });
+  const atHome = !document.hidden && !el.home.hidden && !cinema.isOpen() && !npOpen && scroller().scrollTop < 320;
+  looks.frame({ beat: hit, playing: state.playing, visible: npOpen && !cinema.isOpen(), atHome });
+  echo.frame(hit, { playing: state.playing, visible: atHome });
   const pos = seekMs ?? currentPosition();
   const ratio = state.duration ? Math.min(1, pos / state.duration) : 0;
   // the bars creep: moving them by a third of a pixel is enough, and most
@@ -1394,6 +1397,7 @@ async function loadRecent() {
       showAround();
     }
     if (api.kind === "spotify") record(r?.items || []);
+    home.setStrip(stats.strip());
   } catch {
     /* just a bonus, the section stays hidden */
   }
@@ -1562,7 +1566,7 @@ function bindEvents() {
       togglePlay();
     });
   }
-  for (const id of ["#btn-look", "#cinema-look"]) $(id).addEventListener("click", (e) => {
+  for (const id of ["#btn-look", "#cinema-look", "#hero-look"]) $(id).addEventListener("click", (e) => {
     looks.prepare(state?.cover);
     openSheet($("#sheet-looks"), e.currentTarget);
   });

@@ -1,7 +1,7 @@
-// Heartbeat of the large cover. The desktop app looks up the tempo by itself
-// (js/facts.js); where the beat falls is not in any catalog, so a single tap
-// moves it into place. Without a known tempo you can tap along, and until then
-// the cover just breathes slowly.
+// The heartbeat. The desktop app looks up the tempo by itself (js/facts.js);
+// where the beat falls is not in any catalog. Most electronic tracks start
+// right on it, otherwise a single tap moves it into place. If nobody knows the
+// tempo, the heart beats freely until you tap along.
 import { store } from "./store.js";
 import { motionOn } from "./motion.js";
 
@@ -54,6 +54,8 @@ export function createBeat({ button, label, clear, cover, glow }) {
   let resting = true;
 
   let auto = null; // tempo from the catalog
+  let approx = false; // calculated from another version of the song
+  let free = 120; // tempo of the free heartbeat
 
   const known = () => {
     if (id && beats[id]) return { bpm: beats[id][0], offset: beats[id][1] };
@@ -75,8 +77,8 @@ export function createBeat({ button, label, clear, cover, glow }) {
     const left = MIN_TAPS - taps.length;
     const own = !!(id && beats[id]);
     if (!b && taps.length && left > 0) label.textContent = `Keep tapping: ${left}`;
-    else if (!b) label.textContent = "Tap the beat";
-    else label.textContent = `${Math.round(b.bpm)} BPM${own ? "" : " · tap once on the beat"}`;
+    else if (!b) label.textContent = "Free heartbeat · tap along to match it";
+    else label.textContent = `${approx && !own ? "about " : ""}${Math.round(b.bpm)} BPM${own ? "" : " · tap once on the beat"}`;
     clear.hidden = !own;
   }
 
@@ -84,14 +86,16 @@ export function createBeat({ button, label, clear, cover, glow }) {
     if (next === id) return;
     id = next;
     auto = null;
+    approx = false;
     taps = [];
     button.disabled = !id;
     paint();
   }
 
-  function setTempo(track, bpm) {
+  function setTempo(track, bpm, guessed = false) {
     if (track !== id || auto === bpm) return;
     auto = bpm;
+    approx = guessed;
     paint();
   }
 
@@ -103,8 +107,8 @@ export function createBeat({ button, label, clear, cover, glow }) {
     taps.push(clock);
     let fit = fitBeat(taps);
     // the catalog knows the tempo better than our fingers: only take the
-    // position from the taps, unless they clearly go at another speed
-    if (auto && (!fit || Math.abs(fit.bpm / auto - 1) < 0.05)) fit = { bpm: auto, offset: mod(taps[taps.length - 1], 60000 / auto) };
+    // position from the taps. A calculated tempo gives way to four taps.
+    if (auto && (!fit || (!approx && Math.abs(fit.bpm / auto - 1) < 0.05))) fit = { bpm: auto, offset: mod(taps[taps.length - 1], 60000 / auto) };
     if (fit) {
       delete beats[id]; // move to the end, the oldest entries go first
       beats[id] = [fit.bpm, Math.round(fit.offset)];
@@ -137,14 +141,14 @@ export function createBeat({ button, label, clear, cover, glow }) {
     const b = known();
     let hit; // 1 right on the beat, then falling to 0
     if (b) hit = Math.exp((-5 * mod(clock - b.offset, 60000 / b.bpm)) / (60000 / b.bpm));
-    else hit = (1 + Math.sin(now / 900)) / 2;
+    else hit = Math.exp((-5 * mod(clock, 60000 / free)) / (60000 / free)) * 0.8;
     if (!visible) {
       rest();
       return hit;
     }
     resting = false;
-    cover.style.scale = String(1 + hit * (b ? 0.018 : 0.006));
-    glow.style.opacity = String(b ? 0.3 + hit * 0.45 : 0.3 + hit * 0.12);
+    cover.style.scale = String(1 + hit * 0.024);
+    glow.style.opacity = String(0.3 + hit * 0.45);
     return hit;
   }
 
@@ -162,5 +166,5 @@ export function createBeat({ button, label, clear, cover, glow }) {
     paint();
   });
 
-  return { setTrack, setTempo, frame };
+  return { setTrack, setTempo, setFree: (bpm) => (free = bpm), frame };
 }

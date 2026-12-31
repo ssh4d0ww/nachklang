@@ -1,5 +1,5 @@
-// Looks: a living background behind the full player, and the window to pick
-// one (also used by the cinema mode, together with its layouts). Every preview
+// Looks: a living background behind the full player and in the card on the home
+// screen, and the window to pick one (also used by the cinema mode, together with its layouts). Every preview
 // shows the real thing, drawn small.
 import { SCENES, createScenes } from "./scenes.js";
 import { motionOn } from "./motion.js";
@@ -18,17 +18,19 @@ export const LAYOUTS = {
   poster: "Poster",
 };
 
-export function createLooks({ canvas, sheet, cinema }) {
+export function createLooks({ canvas, heroCanvas, sheet, cinema }) {
   const root = document.documentElement;
   const scenes = createScenes(canvas);
+  const hero = createScenes(heroCanvas);
   const tabs = sheet.querySelector(".looks-tabs");
   const grids = { look: sheet.querySelector("#looks"), layout: sheet.querySelector("#layouts") };
   const small = document.createElement("canvas");
   const mini = createScenes(small, { fixed: SIZE });
   const names = Object.keys(SCENES);
 
-  let look = SCENES[store.get(KEY)] ? store.get(KEY) : "calm";
-  let drawn = false; // still picture while animations are off
+  let look = SCENES[store.get(KEY)] ? store.get(KEY) : store.get(KEY) || !window.matchMedia("(min-width: 900px)").matches ? "calm" : "ridges";
+  let drawn = false; // still pictures while animations are off
+  let heroDrawn = false;
   let previews = []; // { name, ctx }
   let turn = 0;
   let open = false;
@@ -74,9 +76,9 @@ export function createLooks({ canvas, sheet, cinema }) {
     else {
       look = name;
       store.set(KEY, name);
-      drawn = false;
-      if (name !== "calm") scenes.set(name);
-      if (motionOn()) canvas.animate([{ opacity: 0 }, {}], { duration: 700, easing: "ease-out" });
+      drawn = heroDrawn = false;
+      apply();
+      if (motionOn()) for (const c of [canvas, heroCanvas]) c.animate([{ opacity: 0 }, {}], { duration: 700, easing: "ease-out" });
     }
     paint();
   }
@@ -91,6 +93,13 @@ export function createLooks({ canvas, sheet, cinema }) {
       paint();
     }
   });
+
+  function apply() {
+    root.classList.toggle("hero-look", look !== "calm");
+    if (look === "calm") return;
+    scenes.set(look);
+    hero.set(look);
+  }
 
   // two previews per frame, one after the other, so it costs next to nothing
   function drawPreviews(beat, moving) {
@@ -109,7 +118,7 @@ export function createLooks({ canvas, sheet, cinema }) {
   }
 
   // called every frame
-  function frame({ beat, playing, visible }) {
+  function frame({ beat, playing, visible, atHome }) {
     const nowOpen = sheet.classList.contains("is-open");
     if (nowOpen !== open) {
       open = nowOpen;
@@ -118,6 +127,10 @@ export function createLooks({ canvas, sheet, cinema }) {
     const moving = motionOn();
     if (open) drawPreviews(moving ? beat : 0.3, moving);
 
+    if (!atHome || look === "calm") hero.rest();
+    else if (moving) hero.frame({ beat, moving: playing });
+    else if (!heroDrawn) heroDrawn = hero.frame({ beat: 0.3, moving: false });
+
     const on = visible && look !== "calm";
     root.classList.toggle("look-on", on);
     if (!on) return scenes.rest();
@@ -125,8 +138,8 @@ export function createLooks({ canvas, sheet, cinema }) {
     else if (!drawn) drawn = scenes.frame({ beat: 0.3, moving: false });
   }
 
-  if (look !== "calm") scenes.set(look);
-  window.addEventListener("resize", () => (drawn = false));
+  apply();
+  window.addEventListener("resize", () => (drawn = heroDrawn = false));
 
   return {
     prepare,
@@ -134,7 +147,8 @@ export function createLooks({ canvas, sheet, cinema }) {
     setColors(a, b) {
       scenes.setColors(a, b);
       mini.setColors(a, b);
-      drawn = false;
+      hero.setColors(a, b);
+      drawn = heroDrawn = false;
     },
   };
 }

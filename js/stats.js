@@ -60,8 +60,14 @@ export function summarize(log, now = new Date()) {
     day.plays++;
     hours[t.getHours()] += seconds;
   }
+  // days in a row; today still counts as open
+  const played = new Set(log.map(([at]) => new Date(at * 1000).toDateString()));
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (!played.has(day.toDateString())) day.setDate(day.getDate() - 1);
+  let streak = 0;
+  for (; played.has(day.toDateString()); streak++) day.setDate(day.getDate() - 1);
   const max = Math.max(...hours);
-  return { days, total: days.reduce((a, d) => a + d.seconds, 0), plays: days.reduce((a, d) => a + d.plays, 0), peak: max ? hours.indexOf(max) : null, since: log[0]?.[0] || null };
+  return { streak, days, total: days.reduce((a, d) => a + d.seconds, 0), plays: days.reduce((a, d) => a + d.plays, 0), peak: max ? hours.indexOf(max) : null, since: log[0]?.[0] || null };
 }
 
 export function duration(seconds) {
@@ -97,6 +103,15 @@ export function createStats(ctx) {
       </section>`;
   }
 
+  // the short version for the home screen
+  function strip() {
+    const s = summarize(log());
+    const max = Math.max(...s.days.map((d) => d.seconds), 1);
+    const fact = (value, text) => `<span class="ws-fact"><strong>${value}</strong><span>${text}</span></span>`;
+    return `${fact(duration(s.days[6].seconds), "Today")}${fact(duration(s.total), "Last 7 days")}${fact(s.streak, s.streak === 1 ? "Day in a row" : "Days in a row")}
+      <span class="ws-bars" aria-hidden="true">${s.days.map((d, i) => `<i class="${i === 6 ? "is-today" : ""}${d.seconds ? "" : " is-empty"}" style="--h:${(d.seconds / max).toFixed(3)};--i:${i}"></i>`).join("")}</span>`;
+  }
+
   const seg = () => `<div class="segmented st-range">${RANGES.map(([k, l]) => `<button data-range="${k}" class="${k === range ? "is-active" : ""}">${l}</button>`).join("")}</div>`;
 
   // returns the html; view.tracks makes the rows playable
@@ -124,5 +139,5 @@ export function createStats(ctx) {
       ${tracks.length ? `<ol class="track-list st-songs">${tracks.slice(0, 10).map(song).join("")}</ol>` : `<p class="list-empty">Not enough plays in this time yet.</p>`}`);
   }
 
-  return { render, reset, setRange: (r) => (range = r) };
+  return { render, strip, reset, setRange: (r) => (range = r) };
 }
