@@ -89,6 +89,7 @@
             </label>
             <span class="demo-badge" id="demo-badge" hidden>Demo</span>
             <button class="icon-btn" id="btn-stats" aria-label="Your listening"><i data-icon="stats"></i></button>
+            <button class="icon-btn" id="btn-palette" aria-label="Theme"><i data-icon="palette"></i></button>
             <button class="icon-btn" id="btn-library" aria-label="Library"><i data-icon="library"></i></button>
             <button class="icon-btn" id="btn-menu" aria-label="Menu"><i data-icon="more"></i></button>
           </header>
@@ -262,14 +263,26 @@
       <button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button>
     </div>
     <div class="menu-list">
+      <button class="menu-item" id="btn-theme">Theme</button>
       <button class="menu-item menu-switch" id="btn-motion" role="switch" aria-checked="true"><span>Animations</span><span class="switch"></span></button>
       <button class="menu-item menu-switch" id="btn-speaker" role="switch" aria-checked="false" hidden><span>Play on this device<small id="speaker-status">Off</small></span><span class="switch"></span></button>
+      <button class="menu-item menu-switch" id="btn-level" role="switch" aria-checked="true" hidden><span>Even out loudness<small>Turns loud songs down, like Spotify does</small></span><span class="switch"></span></button>
+      <button class="menu-item menu-switch" id="btn-facts" role="switch" aria-checked="true" hidden><span>Look up tempo and loudness<small>Sends title and artist to Deezer</small></span><span class="switch"></span></button>
       <button class="menu-item menu-switch" id="btn-tray" role="switch" aria-checked="false" hidden><span>Keep running in the tray<small>Closing the window only hides it</small></span><span class="switch"></span></button>
       <button class="menu-item menu-switch" id="btn-autostart" role="switch" aria-checked="false" hidden><span>Start with Windows</span><span class="switch"></span></button>
       <button class="menu-item" id="btn-reload">Reload</button>
       <button class="menu-item danger" id="btn-logout">Log out</button>
     </div>
     <p class="fine sheet-note">Nachklang is a personal project and is not affiliated with Spotify or Liner.</p>
+  </section>
+
+  <section class="sheet" id="sheet-theme" aria-label="Theme">
+    <div class="sheet-grip"></div>
+    <div class="side-head">
+      <h3>Theme</h3>
+      <button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button>
+    </div>
+    <div id="theme-picker"></div>
   </section>
 
   <div id="toast" role="status" aria-live="polite"></div>

@@ -3,6 +3,7 @@
 // and the Spotify login in the system browser.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod facts;
 mod login;
 
 use tauri::{
@@ -74,7 +75,7 @@ fn main() {
                 .build(),
         )
         .manage(login::Login::default())
-        .invoke_handler(tauri::generate_handler![login::login_listen, login::login_wait])
+        .invoke_handler(tauri::generate_handler![facts::track_facts, login::login_listen, login::login_wait])
         .setup(|app| {
             tray(app)?;
             Ok(())

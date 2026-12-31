@@ -1,5 +1,6 @@
-// Heartbeat of the large cover. Spotify does not tell apps the tempo, so you
-// tap along once per track and Nachklang remembers it. Without a tapped tempo
+// Heartbeat of the large cover. The desktop app looks up the tempo by itself
+// (js/facts.js); where the beat falls is not in any catalog, so a single tap
+// moves it into place. Without a known tempo you can tap along, and until then
 // the cover just breathes slowly.
 import { store } from "./store.js";
 import { motionOn } from "./motion.js";
@@ -52,7 +53,12 @@ export function createBeat({ button, label, clear, cover, glow }) {
   let taps = [];
   let resting = true;
 
-  const known = () => (id && beats[id] ? { bpm: beats[id][0], offset: beats[id][1] } : null);
+  let auto = null; // tempo from the catalog
+
+  const known = () => {
+    if (id && beats[id]) return { bpm: beats[id][0], offset: beats[id][1] };
+    return auto ? { bpm: auto, offset: 0 } : null;
+  };
 
   function save() {
     const keys = Object.keys(beats);
@@ -67,15 +73,25 @@ export function createBeat({ button, label, clear, cover, glow }) {
   function paint() {
     const b = known();
     const left = MIN_TAPS - taps.length;
-    label.textContent = taps.length && left > 0 ? `Keep tapping: ${left}` : b ? `${b.bpm} BPM` : "Tap the beat";
-    clear.hidden = !b;
+    const own = !!(id && beats[id]);
+    if (!b && taps.length && left > 0) label.textContent = `Keep tapping: ${left}`;
+    else if (!b) label.textContent = "Tap the beat";
+    else label.textContent = `${Math.round(b.bpm)} BPM${own ? "" : " · tap once on the beat"}`;
+    clear.hidden = !own;
   }
 
   function setTrack(next) {
     if (next === id) return;
     id = next;
+    auto = null;
     taps = [];
     button.disabled = !id;
+    paint();
+  }
+
+  function setTempo(track, bpm) {
+    if (track !== id || auto === bpm) return;
+    auto = bpm;
     paint();
   }
 
@@ -85,7 +101,10 @@ export function createBeat({ button, label, clear, cover, glow }) {
     // jumped back in the track
     if (taps.length && clock <= taps[taps.length - 1]) taps = [];
     taps.push(clock);
-    const fit = fitBeat(taps);
+    let fit = fitBeat(taps);
+    // the catalog knows the tempo better than our fingers: only take the
+    // position from the taps, unless they clearly go at another speed
+    if (auto && (!fit || Math.abs(fit.bpm / auto - 1) < 0.05)) fit = { bpm: auto, offset: mod(taps[taps.length - 1], 60000 / auto) };
     if (fit) {
       delete beats[id]; // move to the end, the oldest entries go first
       beats[id] = [fit.bpm, Math.round(fit.offset)];
@@ -143,5 +162,5 @@ export function createBeat({ button, label, clear, cover, glow }) {
     paint();
   });
 
-  return { setTrack, frame };
+  return { setTrack, setTempo, frame };
 }

@@ -1,6 +1,6 @@
 [package]
 name = "nachklang"
-version = "0.2.0"
+version = "0.3.0"
 description = "Nachklang desktop app"
 authors = ["ssh4d0ww"]
 license = "MIT"
@@ -10,11 +10,13 @@ edition = "2021"
 tauri-build = "2.8"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 tauri = { version = "2.13", features = ["tray-icon"] }
 tauri-plugin-autostart = "2.7"
 tauri-plugin-opener = "2.7"
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-window-state = "2.5"
+ureq = { version = "3.6", features = ["json"] }
 
 [profile.release]
 codegen-units = 1

@@ -28,6 +28,7 @@ const ICONS = {
   stats: `<g ${S}><path d="M5.5 19v-6"/><path d="M12 19V5"/><path d="M18.5 19v-9"/></g>`,
   cinema: `<g ${S}><rect x="3.5" y="5.5" width="17" height="13" rx="2.6"/><path d="m3.8 14.8 4.4-3.9 3.6 3.2 3-2.4 5.4 4.4"/><circle cx="15.6" cy="9.2" r=".9" fill="currentColor"/></g>`,
   expand: `<g ${S}><path d="M9 5H5v4"/><path d="M15 5h4v4"/><path d="M9 19H5v-4"/><path d="M15 19h4v-4"/></g>`,
+  palette: `<g ${S}><path d="M12 4.2a7.8 7.8 0 1 0 0 15.6c1.3 0 1.9-.9 1.6-2-.4-1.5.5-2.6 2-2.6h1.6c1.7 0 2.6-1.2 2.6-2.9 0-4.6-3.5-8.1-7.8-8.1z"/><circle cx="8.4" cy="11" r=".9" fill="currentColor"/><circle cx="11.6" cy="8.2" r=".9" fill="currentColor"/><circle cx="15.4" cy="9.8" r=".9" fill="currentColor"/></g>`,
   pulse: `<path ${S} d="M3.5 12.5h4l2.2-6 4 11.5 2.3-5.5h4.5"/>`,
   home: `<path ${S} d="M4.5 11 12 4.8 19.5 11v7a1.6 1.6 0 0 1-1.6 1.6h-3.4v-5.2h-5v5.2H6.1A1.6 1.6 0 0 1 4.5 18z"/>`,
   down: `<path ${S} d="m6 9.5 6 6 6-6"/>`,

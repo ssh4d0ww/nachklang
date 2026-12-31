@@ -13,7 +13,9 @@ import { autostart, isDesktop, keepInTray, setupDesktop } from "./desktop.js";
 import { createCinema } from "./cinema.js";
 import { createStats, record } from "./stats.js";
 import { hearts, nudge, rings, setupPlay } from "./play.js";
-import { createSpeaker, setSpeakerWanted, speakerWanted } from "./speaker.js";
+import { createSpeaker, levelWanted, setLevelWanted, setSpeakerWanted, speakerWanted } from "./speaker.js";
+import { factsAvailable, factsWanted, knownFacts, lookUp, setFactsWanted } from "./facts.js";
+import { createThemePicker, gradient, rgb, savedTheme, themeColors } from "./themes.js";
 import { applyMotion, FLIP_MS, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -157,6 +159,8 @@ async function init() {
   hydrateIcons();
   bindEvents();
   setupPlay();
+  createThemePicker({ root: $("#theme-picker"), onPick: applyTheme });
+  applyTheme();
   setupDesktop({ toggle: () => togglePlay(), next: () => skip(1), previous: () => skip(-1) });
   registerServiceWorker();
 
@@ -230,6 +234,8 @@ const speaker = createSpeaker({
     if (Date.now() > quietUntil) refresh();
   },
 });
+
+const isOwnDevice = (d) => !!d?.id && d.id === speaker.status().id;
 
 const speakerAllowed = () => auth.missingScopes(CONFIG.speakerScopes).length === 0;
 
@@ -427,6 +433,7 @@ async function refresh() {
     // an action was faster than this response -> drop it
     if (asked < quietUntil) return;
     let next = normalize(raw);
+    if (isOwnDevice(next?.device)) speaker.followVolume();
     if (next?.id) saveSnapshot(next);
     else if (api.kind === "spotify") {
       next = snapshotState(raw) || next;
@@ -522,7 +529,8 @@ function render() {
   if (canVolume && !volumeTimer) {
     for (const input of [el.volume, el.dockVolume]) {
       if (document.activeElement === input) continue;
-      input.value = dev.volume_percent;
+      // our own device: the slider position, not the amplitude Spotify reports
+      input.value = isOwnDevice(dev) ? speaker.volume() : dev.volume_percent;
       paintRange(input);
     }
   }
@@ -554,7 +562,20 @@ function setCover(url) {
 
 let afterFlip = null;
 
+// tempo for the heartbeat, loudness for the volume
+async function applyFacts() {
+  const track = state;
+  if (!track?.id) return;
+  const use = (f) => {
+    beat.setTempo(track.id, f.bpm);
+    if (state?.id === track.id) speaker.setLoudness(f.loudness);
+  };
+  use(knownFacts(track.id));
+  use(await lookUp(track));
+}
+
 function onTrackChange() {
+  applyFacts();
   checkLiked();
   highlight();
   // same cover (e.g. same album): still finish the swipe animation
@@ -601,7 +622,38 @@ function highlight() {
 let bdIndex = 0;
 let bdUrl = null;
 
+let coverUrl = ""; // what the backdrop shows when it follows the cover
+
+function swapBackdrop(image, needsBlur = false) {
+  const [a, b] = [el.bdLayers[bdIndex], el.bdLayers[bdIndex ^ 1]];
+  b.style.backgroundImage = image;
+  b.classList.toggle("needs-blur", needsBlur);
+  b.classList.add("is-on");
+  a.classList.remove("is-on");
+  bdIndex ^= 1;
+}
+
+function applyTheme(name = savedTheme()) {
+  const style = document.documentElement.style;
+  const fixed = name !== "cover";
+  document.documentElement.classList.toggle("has-theme", fixed);
+  bdUrl = null;
+  if (!fixed) {
+    style.removeProperty("--bottom");
+    setBackdrop(coverUrl);
+    return;
+  }
+  const t = themeColors(name);
+  swapBackdrop(gradient(t));
+  style.setProperty("--tint", rgb(t.a).map((v, i) => Math.round(v * 0.3 + rgb(t.ground)[i] * 0.7)).join(" "));
+  style.setProperty("--vivid", vivid(rgb(t.a)).join(" "));
+  style.setProperty("--bottom", rgb(t.ground).map((v) => Math.round(v * 0.55)).join(" "));
+  cinema.setColors(rgb(t.a), rgb(t.b));
+}
+
 function setBackdrop(url) {
+  coverUrl = url;
+  if (savedTheme() !== "cover") return;
   if (url === bdUrl) return;
   bdUrl = url;
   const [a, b] = [el.bdLayers[bdIndex], el.bdLayers[bdIndex ^ 1]];
@@ -615,11 +667,7 @@ function setBackdrop(url) {
   }
   blurredCover(url).then((blurred) => {
     if (bdUrl !== url) return;
-    b.style.backgroundImage = `url("${blurred || url}")`;
-    b.classList.toggle("needs-blur", !blurred);
-    b.classList.add("is-on");
-    a.classList.remove("is-on");
-    bdIndex ^= 1;
+    swapBackdrop(`url("${blurred || url}")`, !blurred);
   });
   coverTint(url).then((rgb) => {
     if (bdUrl !== url) return;
@@ -846,6 +894,15 @@ function onVolumeInput(e) {
   const input = e.currentTarget;
   paintRange(input);
   clearTimeout(volumeTimer);
+  if (isOwnDevice(state?.device)) {
+    speaker.setVolume(Number(input.value));
+    // the other slider follows with the next render
+    volumeTimer = setTimeout(() => {
+      volumeTimer = null;
+      render();
+    }, 200);
+    return;
+  }
   volumeTimer = setTimeout(async () => {
     volumeTimer = null;
     const v = Number(input.value);
@@ -1334,6 +1391,22 @@ function bindEvents() {
     showTab("library");
   });
   $("#btn-menu").addEventListener("click", () => openSheet(el.menu));
+  for (const id of ["#btn-theme", "#btn-palette"]) $(id).addEventListener("click", () => {
+    closeSheet();
+    openSheet($("#sheet-theme"));
+  });
+  for (const [sel, get, set, shown] of [
+    ["#btn-level", levelWanted, (on) => (setLevelWanted(on), speaker.applyVolume()), isDesktop],
+    ["#btn-facts", factsWanted, (on) => (setFactsWanted(on), applyFacts()), factsAvailable],
+  ]) {
+    const b = $(sel);
+    b.hidden = !shown;
+    b.setAttribute("aria-checked", String(get()));
+    b.addEventListener("click", () => {
+      set(!get());
+      b.setAttribute("aria-checked", String(get()));
+    });
+  }
   $("#btn-motion").addEventListener("click", () => {
     setMotion(!motionOn());
     paintMotion();

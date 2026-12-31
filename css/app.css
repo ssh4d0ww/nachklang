@@ -2142,6 +2142,7 @@ button.row:active {
 
   /* sheets for devices and menu float in the middle */
   #sheet-devices,
+  #sheet-theme,
   #sheet-menu {
     bottom: 50%;
     border-radius: 24px;
@@ -2153,18 +2154,22 @@ button.row:active {
   }
 
   #sheet-devices::after,
+  #sheet-theme::after,
   #sheet-menu::after,
   #sheet-devices .sheet-grip,
+  #sheet-theme .sheet-grip,
   #sheet-menu .sheet-grip {
     display: none;
   }
 
   #sheet-devices .side-head,
+  #sheet-theme .side-head,
   #sheet-menu .side-head {
     padding-top: 8px;
   }
 
   #sheet-devices.is-open,
+  #sheet-theme.is-open,
   #sheet-menu.is-open {
     transform: translateY(50%);
     opacity: 1;
@@ -2612,6 +2617,93 @@ button.row:active {
 .desktop input {
   user-select: text;
   -webkit-user-select: text;
+}
+
+/* ---------------------------------------------------------------
+   Themes (js/themes.js)
+   --------------------------------------------------------------- */
+
+/* gradients are shown as they are, covers are dimmed */
+.has-theme .bd-layer.is-on {
+  opacity: 0.72;
+}
+
+.themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 6px;
+  padding: 4px 4px 10px;
+}
+
+.themes button {
+  display: grid;
+  gap: 8px;
+  padding: 6px 6px 10px;
+  border-radius: 18px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  transition: background 0.2s, color 0.2s;
+}
+
+.swatch {
+  display: block;
+  aspect-ratio: 1.5;
+  border-radius: 13px;
+  border: 0.5px solid var(--hairline);
+  transition: transform 0.5s var(--spring);
+}
+
+/* a taste of all the colors covers can bring */
+.swatch-cover {
+  background: conic-gradient(from 210deg, #ff6b6b, #ffb35c, #5fe0b0, #5aa8ff, #a77bff, #ff6b6b);
+}
+
+.themes button[aria-pressed="true"] {
+  background: var(--fill-strong);
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  .themes button:hover {
+    color: var(--text);
+  }
+
+  .themes button:hover .swatch {
+    transform: scale(1.04);
+  }
+}
+
+.theme-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 4px 12px 14px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.theme-own label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.theme-own input {
+  width: 44px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  cursor: pointer;
+}
+
+/* phones: the palette is in the menu */
+@media (max-width: 899px) {
+  #btn-palette {
+    display: none;
+  }
 }
 
 /* slim scrollbars without arrows */
