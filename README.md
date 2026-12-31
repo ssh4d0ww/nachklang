@@ -29,7 +29,7 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 - **Cinema mode:** just the music in front of a living scene in the colors of the cover: a neon street in the rain, northern lights or a flight through the stars
 - **Your listening:** time per day, your loudest hour, top songs and artists
 - **Themes:** colors from the cover, eight gradients or two colors of your own
-- **Heartbeat:** the cover pulses with the tempo. The desktop app looks the tempo up (title and artist go to Deezer, can be switched off), one tap puts it on the beat. Everywhere else you tap along once
+- **Heartbeat:** the cover pulses with the tempo. The desktop app looks the tempo up (ReccoBeats and Deezer get the track id, title and artist, can be switched off), one tap puts it on the beat. Everywhere else you tap along once
 - **Swipe:** swipe the cover left for the next track, right for the previous one
 - **Pause and resume:** after pausing, the last track stays on screen and resumes at the same position, even when Spotify has gone idle
 - **Library:** browse and play Liked Songs, your playlists and saved albums, including shuffle

@@ -1,5 +1,5 @@
 // Tempo and loudness of tracks, looked up once and then remembered.
-// Only in the desktop app: browsers may not ask Deezer directly.
+// Only in the desktop app: browsers may not ask the databases directly.
 import { isDesktop, trackFacts } from "./desktop.js";
 import { store } from "./store.js";
 
@@ -34,7 +34,7 @@ export async function lookUp(track) {
     const artist = track.item?.artists?.[0]?.name || track.artists;
     let found;
     try {
-      found = await trackFacts(track.name, artist, track.duration / 1000);
+      found = await trackFacts({ id: track.id, title: track.name, artist, seconds: track.duration / 1000 });
     } catch (e) {
       console.info("Tempo lookup:", String(e));
       return pack(null); // offline or similar: try again next time

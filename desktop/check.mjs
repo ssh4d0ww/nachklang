@@ -40,8 +40,18 @@ await page.waitForSelector("#btn-demo");
 console.log("address:", page.url(), "secure:", await page.evaluate(() => isSecureContext));
 console.log("port for login:", await page.evaluate(() => window.__TAURI__.core.invoke("login_listen")));
 console.log("autostart:", await page.evaluate(() => window.__TAURI__.core.invoke("plugin:autostart|is_enabled")));
-const facts = (title, artist, seconds) => page.evaluate((a) => window.__TAURI__.core.invoke("track_facts", a).catch((e) => `error: ${e}`), { title, artist, seconds });
-console.log("facts:", JSON.stringify([await facts("One More Time", "Daft Punk", 320), await facts("Blinding Lights", "The Weeknd", 200), await facts("SAD GIRLZ LUV MONEY Remix (feat. Kali Uchis and Moliy)", "Amaarae", 208), await facts("Get Lucky (feat. Pharrell Williams and Nile Rodgers)", "Daft Punk", 369), await facts("Mr. Brightside", "The Killers", 222), await facts("Numb", "Linkin Park", 187), await facts("Levitating", "Dua Lipa", 203), await facts("No such song at all", "Nobody", 200)]));
+const songs = [
+  ["0DiWol3AO6WpXZgp0goxAV", "One More Time", "Daft Punk", 320],
+  ["0VjIjW4GlUZAMYd2vXMi3b", "Blinding Lights", "The Weeknd", 200],
+  ["003vvx7Niy0yvhvHt4a68B", "Mr. Brightside", "The Killers", 222],
+  ["2nLtzopw4rPReszdYBJU6h", "Numb", "Linkin Park", 187],
+  ["2Foc5Q5nqNiosCNqttzHof", "Get Lucky (feat. Pharrell Williams and Nile Rodgers)", "Daft Punk", 369],
+  ["0000000000000000000000", "No such song at all", "Nobody", 200],
+];
+for (const [id, title, artist, seconds] of songs) {
+  const found = await page.evaluate((a) => window.__TAURI__.core.invoke("track_facts", a).catch((e) => `error: ${e}`), { id, title, artist, seconds });
+  console.log("facts:", title, JSON.stringify(found));
+}
 const widevine = await page.evaluate(() =>
   navigator
     .requestMediaKeySystemAccess("com.widevine.alpha", [{ initDataTypes: ["cenc"], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"', robustness: "SW_SECURE_CRYPTO" }] }])

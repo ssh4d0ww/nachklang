@@ -1,6 +1,7 @@
 // Tempo and loudness of a track. Spotify does not share them with small apps
-// and forbids analyzing its audio, so we ask Deezer's public catalog. Only the
-// title and artist are sent.
+// and forbids analyzing its audio, so we ask two public databases: ReccoBeats
+// knows Spotify's track ids, Deezer's catalog fills the gaps. Only the id, the
+// title and the artist are sent.
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -39,30 +40,77 @@ struct Detail {
     gain: Option<f64>,
 }
 
-/// Returns null if the track is not in the catalog.
+impl Facts {
+    fn new(bpm: Option<f64>, loudness: Option<f64>) -> Self {
+        Facts { bpm: bpm.filter(|b| (40.0..=260.0).contains(b)), loudness: loudness.filter(|l| (-40.0..0.0).contains(l)) }
+    }
+
+    fn complete(&self) -> bool {
+        self.bpm.is_some() && self.loudness.is_some()
+    }
+
+    fn fill(&mut self, other: Facts) {
+        self.bpm = self.bpm.or(other.bpm);
+        self.loudness = self.loudness.or(other.loudness);
+    }
+}
+
+/// Unknown values are null. Only fails if nothing was found and a database
+/// could not be reached, so that the app asks again next time.
 #[tauri::command(async)]
-pub fn track_facts(title: String, artist: String, seconds: f64) -> Result<Option<Facts>, String> {
+pub fn track_facts(id: String, title: String, artist: String, seconds: f64) -> Result<Facts, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(8))).build().into();
+    let mut facts = Facts::new(None, None);
+    let mut problem = None;
+    match from_reccobeats(&agent, &id) {
+        Ok(found) => facts.fill(found),
+        Err(e) => problem = Some(e.to_string()),
+    }
+    if !facts.complete() {
+        match from_deezer(&agent, &title, &artist, seconds) {
+            Ok(found) => facts.fill(found),
+            Err(e) => problem = Some(e.to_string()),
+        }
+    }
+    match problem {
+        Some(e) if facts.bpm.is_none() => Err(e),
+        _ => Ok(facts),
+    }
+}
+
+#[derive(Deserialize)]
+struct Features {
+    #[serde(default)]
+    content: Vec<Feature>,
+}
+
+#[derive(Deserialize)]
+struct Feature {
+    tempo: Option<f64>,
+    loudness: Option<f64>,
+}
+
+fn from_reccobeats(agent: &ureq::Agent, id: &str) -> Result<Facts, ureq::Error> {
+    let features: Features = agent.get("https://api.reccobeats.com/v1/audio-features").query("ids", id).call()?.body_mut().read_json()?;
+    let first = features.content.into_iter().next();
+    Ok(first.map_or(Facts::new(None, None), |f| Facts::new(f.tempo, f.loudness)))
+}
+
+fn from_deezer(agent: &ureq::Agent, title: &str, artist: &str, seconds: f64) -> Result<Facts, ureq::Error> {
     let results: Results = agent
         .get(format!("{API}/search"))
-        .query("q", format!("{artist} {}", without_guests(&title)))
+        .query("q", format!("{artist} {}", without_guests(title)))
         .query("limit", "25")
-        .call()
-        .and_then(|mut r| r.body_mut().read_json())
-        .map_err(|e| e.to_string())?;
+        .call()?
+        .body_mut()
+        .read_json()?;
     // the same recording is often listed several times and not every entry has
     // a tempo, so look at a few of them
-    let mut facts: Option<Facts> = None;
-    for id in matches(&results.data, &title, &artist, seconds).into_iter().take(5) {
-        let detail: Detail = agent
-            .get(format!("{API}/track/{id}"))
-            .call()
-            .and_then(|mut r| r.body_mut().read_json())
-            .map_err(|e| e.to_string())?;
-        let found = facts.get_or_insert(Facts { bpm: None, loudness: None });
-        found.bpm = found.bpm.or(detail.bpm.filter(|b| (40.0..=260.0).contains(b)));
-        found.loudness = found.loudness.or(detail.gain.filter(|g| (-40.0..0.0).contains(g)));
-        if found.bpm.is_some() && found.loudness.is_some() {
+    let mut facts = Facts::new(None, None);
+    for id in matches(&results.data, title, artist, seconds).into_iter().take(5) {
+        let detail: Detail = agent.get(format!("{API}/track/{id}")).call()?.body_mut().read_json()?;
+        facts.fill(Facts::new(detail.bpm, detail.gain));
+        if facts.complete() {
             break;
         }
     }
