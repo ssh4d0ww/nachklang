@@ -66,6 +66,7 @@ flowchart LR
 - **Resuming after a pause:** on iPhone, Spotify reports “nothing active” shortly after pausing. Nachklang remembers the last track, position and context and resumes on the same device; if that device is asleep, it offers the device picker and a link to open Spotify.
 - **iOS details:** safe areas (notch, home indicator), separate storage for Safari and home screen apps, and a fallback for the empty strip iOS 26 leaves at the bottom of web apps.
 
+- **Smooth on purpose:** the background is blurred once per cover instead of live, and data for the next track loads only after the cover has turned. The next track is known in advance, so “next” reacts immediately instead of waiting for Spotify.
 - **Tapped tempo:** new Spotify apps get no tempo data from the API. `beat.js` fits a beat grid through your taps (least squares) and follows the reported track position smoothly, so the pulse stays even between polls.
 
 ## Project structure

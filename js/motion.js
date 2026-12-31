@@ -68,11 +68,13 @@ export const landed = () => done;
 // animation "card-flip" has to be at 90 degrees after half of FLIP_MS.
 // ------------------------------------------------------------------
 
-const FLIP_MS = 320;
+export const FLIP_MS = 420;
 
 export function flipTo(img, url) {
   clearTimeout(img.flipTimer);
-  if (!motionOn() || !img.getAttribute("src")) {
+  const visible = img.checkVisibility?.({ visibilityProperty: true }) ?? true;
+  if (!motionOn() || !visible || !img.getAttribute("src")) {
+    img.classList.remove("is-flipping");
     img.src = url;
     return;
   }
@@ -112,7 +114,13 @@ export function setTitle(el, text) {
     }
     return w;
   });
+  el.classList.remove("is-focusing");
+  void el.offsetWidth;
+  el.classList.add("is-focusing"); // the blur runs once on the whole title
   el.replaceChildren(...words.flatMap((w, k) => (k ? [" ", w] : [w])));
   // back to plain text afterwards, so ellipsis and selection work as usual
-  el.titleTimer = setTimeout(() => (el.textContent = text), i * 14 + 450);
+  el.titleTimer = setTimeout(() => {
+    el.textContent = text;
+    el.classList.remove("is-focusing");
+  }, i * 14 + 450);
 }

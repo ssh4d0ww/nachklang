@@ -4,12 +4,12 @@ import { store } from "./store.js";
 import * as auth from "./auth.js";
 import { createSpotifyApi } from "./api.js";
 import { createDemoApi } from "./demo.js";
-import { coverTint, vivid } from "./color.js";
+import { blurredCover, coverTint, vivid } from "./color.js";
 import { icon, deviceIcon, hydrateIcons } from "./icons.js";
 import { createLibrary } from "./library.js";
 import { createHome } from "./home.js";
 import { createBeat } from "./beat.js";
-import { applyMotion, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
+import { applyMotion, FLIP_MS, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -84,6 +84,7 @@ const library = createLibrary({
     if (!wide.matches) closeSheet();
   },
   queued: () => {
+    loadNextUp();
     if (tab === "queue") loadList();
   },
   highlight: () => highlight(),
@@ -457,7 +458,10 @@ function setCover(url) {
     return;
   }
   const img = new Image();
-  img.onload = () => {
+  img.onload = async () => {
+    if (el.cover.dataset.src !== url) return;
+    // decode before the animation starts, not in the middle of it
+    await img.decode().catch(() => {});
     if (el.cover.dataset.src !== url) return;
     // swiped covers slide in from the side, all others flip over like a card
     if (swipeEnter) el.cover.src = url;
@@ -469,14 +473,43 @@ function setCover(url) {
   img.src = url;
 }
 
+let afterFlip = null;
+
 function onTrackChange() {
-  setBackdrop(state.cover);
   checkLiked();
   highlight();
-  loadRecent();
   // same cover (e.g. same album): still finish the swipe animation
   if (swipeEnter && el.cover.dataset.src === state.cover) coverEnter();
-  if ((wide.matches || openSheetEl === el.side) && tab !== "library") loadList();
+  // everything else waits until the cover has turned, so nothing gets in its way
+  clearTimeout(afterFlip);
+  afterFlip = setTimeout(
+    () => {
+      if (!state?.id) return;
+      setBackdrop(state.cover);
+      loadRecent();
+      loadNextUp();
+      if ((wide.matches || openSheetEl === el.side) && tab !== "library") loadList();
+    },
+    bdUrl && motionOn() ? FLIP_MS + 60 : 0
+  );
+}
+
+// The next track, known in advance: "next" can then react immediately instead
+// of waiting for Spotify.
+let nextUp = null;
+
+async function loadNextUp() {
+  nextUp = null;
+  const id = state?.id;
+  try {
+    const q = await api.queue();
+    if (!id || state?.id !== id || q?.currently_playing?.id !== id) return;
+    nextUp = q.queue?.find(Boolean) || null;
+    const cover = nextUp && normalize({ item: nextUp }).cover;
+    if (cover) new Image().src = cover;
+  } catch {
+    /* then "next" waits for the answer, as before */
+  }
 }
 
 // mark the current track in all lists
@@ -500,15 +533,14 @@ function setBackdrop(url) {
     document.documentElement.style.removeProperty("--vivid");
     return;
   }
-  const img = new Image();
-  img.onload = () => {
+  blurredCover(url).then((blurred) => {
     if (bdUrl !== url) return;
-    b.style.backgroundImage = `url("${url}")`;
+    b.style.backgroundImage = `url("${blurred || url}")`;
+    b.classList.toggle("needs-blur", !blurred);
     b.classList.add("is-on");
     a.classList.remove("is-on");
     bdIndex ^= 1;
-  };
-  img.src = url;
+  });
   coverTint(url).then((rgb) => {
     if (bdUrl !== url) return;
     const rootStyle = document.documentElement.style;
@@ -634,21 +666,31 @@ async function playResume(id, s) {
 
 async function skip(dir) {
   if (!state?.id) return;
+  const guess = dir > 0 && !state.inactive ? nextUp : null;
+  nextUp = null;
+  if (guess) {
+    quietUntil = Date.now() + 4000; // until the request below is through
+    applyState({ ...state, ...normalize({ item: guess, is_playing: true, device: state.device, shuffle_state: state.shuffle, repeat_state: state.repeat }), contextUri: state.contextUri });
+  }
   try {
     await (dir > 0 ? api.next(deviceId()) : api.previous(deviceId()));
-    settle([400, 1200, 2500]);
+    settle(guess ? [900, 2000] : [400, 1200, 2500]);
   } catch (e) {
     handleError(e);
+    quietUntil = 0;
+    refresh();
   }
 }
 
 async function toggleShuffle() {
   if (!state?.id) return;
   state.shuffle = !state.shuffle;
+  nextUp = null;
   render();
   try {
     await api.shuffle(state.shuffle, deviceId());
     settle();
+    setTimeout(loadNextUp, 700);
     if ((wide.matches || openSheetEl === el.side) && tab === "queue") setTimeout(loadList, 700);
   } catch (e) {
     handleError(e);

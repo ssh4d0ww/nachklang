@@ -111,10 +111,15 @@ button:disabled {
   inset: -12%;
   background-size: cover;
   background-position: center;
-  filter: blur(64px) saturate(135%);
   opacity: 0;
   transform: scale(1.1);
+  will-change: opacity;
   transition: opacity 1s var(--ease);
+}
+
+/* only if the cover could not be blurred in advance (js/color.js) */
+.bd-layer.needs-blur {
+  filter: blur(64px);
 }
 
 .bd-layer.is-on {
@@ -208,8 +213,6 @@ button:disabled {
   padding: 0 14px 0 10px;
   border-radius: 999px;
   background: var(--glass);
-  -webkit-backdrop-filter: blur(30px) saturate(150%);
-  backdrop-filter: blur(30px) saturate(150%);
   border: 0.5px solid var(--hairline);
   font-size: 13px;
   font-weight: 600;
@@ -437,6 +440,11 @@ button:disabled {
 
 #cover {
   opacity: 0;
+}
+
+/* own layer: the beat and the flip then only move a finished picture */
+.np-open #cover {
+  will-change: transform, scale, rotate;
 }
 
 #cover.is-loaded {
@@ -704,8 +712,6 @@ button:disabled {
   height: 44px;
   border-radius: 999px;
   background: var(--glass);
-  -webkit-backdrop-filter: blur(30px) saturate(150%);
-  backdrop-filter: blur(30px) saturate(150%);
   color: var(--text-2);
 }
 
@@ -1843,9 +1849,7 @@ button.row:active {
   gap: 8px;
   padding: 0 12px 0 10px;
   border-radius: 24px;
-  background: rgb(18 18 20 / 0.72);
-  -webkit-backdrop-filter: blur(36px) saturate(170%);
-  backdrop-filter: blur(36px) saturate(170%);
+  background: linear-gradient(rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.03)), rgb(var(--bottom) / 0.94);
   border: 0.5px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
   transition: opacity 0.3s var(--ease), transform 0.4s var(--ease), visibility 0s;
@@ -2129,6 +2133,8 @@ button.row:active {
     border-radius: 24px;
     border: 0.5px solid var(--hairline);
     background: rgb(18 18 20 / 0.42);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     box-shadow: none;
   }
 
@@ -2370,7 +2376,7 @@ button.row:active {
 }
 
 /* Card flip when the track changes.
-   js/motion.js adds .is-flipping for 320 ms and swaps the picture after 160 ms. */
+   js/motion.js adds .is-flipping for 420 ms and swaps the picture after 210 ms. */
 .cover-wrap,
 .dock-cover,
 .echo {
@@ -2378,7 +2384,7 @@ button.row:active {
 }
 
 .is-flipping {
-  animation: card-flip 320ms ease-in-out;
+  animation: card-flip 420ms cubic-bezier(0.45, 0.05, 0.4, 1);
 }
 
 @keyframes card-flip {
@@ -2406,8 +2412,17 @@ button.row:active {
 @keyframes focus-in {
   from {
     opacity: 0;
-    filter: blur(8px);
     transform: translateY(0.25em);
+  }
+}
+
+.is-focusing {
+  animation: sharpen 0.5s var(--ease);
+}
+
+@keyframes sharpen {
+  from {
+    filter: blur(8px);
   }
 }
 
@@ -2449,10 +2464,10 @@ button.row:active {
   grid-area: 1 / 1;
   width: 92%;
   aspect-ratio: 1;
-  border-radius: 32px;
-  background: rgb(var(--vivid));
-  filter: blur(56px);
+  scale: 1.5;
+  background: radial-gradient(closest-side, rgb(var(--vivid) / 0.9) 45%, transparent);
   opacity: 0.25;
+  will-change: opacity;
 }
 
 .no-track .cover-glow {

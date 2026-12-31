@@ -51,3 +51,31 @@ export function vivid(rgb) {
   for (let i = 0; i < 20 && lum(c) < 0.42; i++) c = c.map((v) => v + (255 - v) * 0.1);
   return c.map(Math.round);
 }
+
+// Blurs a cover once by scaling it down and up again. A live CSS blur over the
+// whole window would have to be recalculated far too often.
+// Returns a data URL, or null if the image cannot be read.
+export function blurredCover(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onerror = () => resolve(null);
+    img.onload = () => {
+      try {
+        let from = img;
+        for (const size of [64, 16, 6, 16, 48, 144]) {
+          const c = document.createElement("canvas");
+          c.width = c.height = size;
+          const ctx = c.getContext("2d");
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(from, 0, 0, size, size);
+          from = c;
+        }
+        resolve(from.toDataURL("image/jpeg", 0.92));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.src = url;
+  });
+}
