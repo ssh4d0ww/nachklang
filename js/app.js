@@ -4,9 +4,10 @@ import { store } from "./store.js";
 import * as auth from "./auth.js";
 import { createSpotifyApi } from "./api.js";
 import { createDemoApi } from "./demo.js";
-import { coverTint } from "./color.js";
+import { coverTint, vivid } from "./color.js";
 import { icon, deviceIcon, hydrateIcons } from "./icons.js";
 import { createLibrary } from "./library.js";
+import { createHome } from "./home.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -39,6 +40,21 @@ const el = {
   paneLists: $("#pane-lists"),
   paneLib: $("#pane-lib"),
   coverWrap: $("#cover-wrap"),
+  main: $("#main"),
+  home: $("#home"),
+  page: $("#page"),
+  np: $("#np"),
+  dockImg: $("#dock-img"),
+  dockTitle: $("#dock-title"),
+  dockArtist: $("#dock-artist"),
+  dockPlay: $("#dock-play"),
+  dockProgress: $("#dock-progress"),
+  dockTrack: $("#dock-track"),
+  dockFill: $("#dock-fill"),
+  dockPos: $("#dock-pos"),
+  dockDur: $("#dock-dur"),
+  dockVolumeRow: $("#dock-volume-row"),
+  dockVolume: $("#dock-volume"),
   devices: $("#sheet-devices"),
   deviceList: $("#device-list"),
   menu: $("#sheet-menu"),
@@ -73,6 +89,17 @@ const library = createLibrary({
   reconnect: () => auth.login().catch((e) => toast(e.message, 3500)),
   toast: (t) => toast(t),
   handleError: (e) => handleError(e),
+  overview: (data) => home.setLibrary(data),
+  scroller: () => scroller(),
+  viewChanged: (open) => showPage(open),
+});
+
+const home = createHome({
+  open: (kind, id) => library.open(kind, id),
+  playEntity: (kind, id, shuffle) => library.playEntity(kind, id, shuffle),
+  playRecent: (uri, context) => playFromList(uri, context),
+  togglePlay: () => togglePlay(),
+  openPlayer: () => openPlayer(),
 });
 const embedded = (() => {
   try {
@@ -92,7 +119,7 @@ let quietUntil = 0; // after our own actions: ignore stale responses
 let pollErrors = 0;
 let likeFor = null;
 let seekMs = null;
-let tab = "queue";
+let tab = "library";
 let openSheetEl = null;
 let lastSecond = -1;
 
@@ -163,11 +190,24 @@ function enterPlayer() {
   likeFor = null;
   recentTried = false;
   library.reset();
+  home.reset();
+  recentAt = 0;
+  closePlayer();
+  showPage(false);
   render();
   refresh();
   startPolling();
-  if (wide.matches) showTab(tab);
-  api.me().then((me) => me?.display_name && (el.menuTitle.textContent = me.display_name)).catch(() => {});
+  library.show(); // also fills the home screen
+  if (wide.matches && tab !== "library") showTab(tab);
+  loadRecent();
+  api
+    .me()
+    .then((me) => {
+      if (!me?.display_name) return;
+      el.menuTitle.textContent = me.display_name;
+      home.setName(api.kind === "demo" ? "" : me.display_name);
+    })
+    .catch(() => {});
 }
 
 // ------------------------------------------------------------------
@@ -361,19 +401,24 @@ function render() {
     el.title.textContent = s.name;
     el.artist.textContent = s.artists;
     if (el.cover.dataset.src !== s.cover) setCover(s.cover);
-    el.tDur.textContent = fmt(s.duration);
+    el.tDur.textContent = el.dockDur.textContent = fmt(s.duration);
     document.title = `${s.name} · ${s.artists}`;
   } else {
     el.title.textContent = "Nothing playing";
     el.artist.textContent = s?.device ? `Ready on ${s.device.name}` : "Start Spotify or pick a device.";
     setCover("");
-    el.tDur.textContent = "0:00";
-    el.tPos.textContent = "0:00";
-    el.fill.style.transform = "scaleX(0)";
+    el.tDur.textContent = el.dockDur.textContent = "0:00";
+    el.tPos.textContent = el.dockPos.textContent = "0:00";
+    el.fill.style.transform = el.dockFill.style.transform = "scaleX(0)";
     document.title = "Nachklang";
   }
 
+  el.dockTitle.textContent = el.title.textContent;
+  el.dockArtist.textContent = el.artist.textContent;
+  home.setState(s);
+
   el.play.setAttribute("aria-label", s?.playing ? "Pause" : "Play");
+  el.dockPlay.setAttribute("aria-label", s?.playing ? "Pause" : "Play");
   el.shuffle.setAttribute("aria-pressed", String(!!s?.shuffle));
   el.repeat.setAttribute("aria-pressed", String(!!s && s.repeat !== "off"));
   el.repeat.classList.toggle("is-one", s?.repeat === "track");
@@ -384,10 +429,13 @@ function render() {
   el.deviceBtn.classList.toggle("is-live", !!s?.playing);
 
   const canVolume = !s?.inactive && !!dev && dev.supports_volume !== false && dev.volume_percent != null;
-  el.volumeRow.hidden = !canVolume;
-  if (canVolume && document.activeElement !== el.volume && !volumeTimer) {
-    el.volume.value = dev.volume_percent;
-    paintRange(el.volume);
+  el.volumeRow.hidden = el.dockVolumeRow.hidden = !canVolume;
+  if (canVolume && !volumeTimer) {
+    for (const input of [el.volume, el.dockVolume]) {
+      if (document.activeElement === input) continue;
+      input.value = dev.volume_percent;
+      paintRange(input);
+    }
   }
 }
 
@@ -396,6 +444,7 @@ function setCover(url) {
   if (!url) {
     el.cover.classList.remove("is-loaded");
     el.cover.removeAttribute("src");
+    el.dockImg.removeAttribute("src");
     return;
   }
   el.cover.classList.remove("is-loaded");
@@ -403,6 +452,7 @@ function setCover(url) {
   img.onload = () => {
     if (el.cover.dataset.src !== url) return;
     el.cover.src = url;
+    el.dockImg.src = url;
     el.cover.classList.add("is-loaded");
     coverEnter();
   };
@@ -413,6 +463,7 @@ function onTrackChange() {
   setBackdrop(state.cover);
   checkLiked();
   highlight();
+  loadRecent();
   // same cover (e.g. same album): still finish the swipe animation
   if (swipeEnter && el.cover.dataset.src === state.cover) coverEnter();
   if ((wide.matches || openSheetEl === el.side) && tab !== "library") loadList();
@@ -421,7 +472,7 @@ function onTrackChange() {
 // mark the current track in all lists
 function highlight() {
   const uri = state?.uri;
-  for (const row of el.side.querySelectorAll(".row[data-uri]")) row.classList.toggle("is-current", !!uri && row.dataset.uri === uri);
+  for (const row of el.player.querySelectorAll(".row[data-uri]")) row.classList.toggle("is-current", !!uri && row.dataset.uri === uri);
 }
 
 let bdIndex = 0;
@@ -436,6 +487,7 @@ function setBackdrop(url) {
     b.classList.remove("is-on");
     document.documentElement.style.removeProperty("--tint");
     document.documentElement.style.removeProperty("--bottom");
+    document.documentElement.style.removeProperty("--vivid");
     return;
   }
   const img = new Image();
@@ -452,11 +504,13 @@ function setBackdrop(url) {
     const rootStyle = document.documentElement.style;
     if (rgb) {
       rootStyle.setProperty("--tint", rgb.join(" "));
+      rootStyle.setProperty("--vivid", vivid(rgb).join(" "));
       // color at the very bottom of the background, also used for the strip below the home indicator
       rootStyle.setProperty("--bottom", rgb.map((v) => Math.round(7 + v * 0.18)).join(" "));
     } else {
       rootStyle.removeProperty("--tint");
       rootStyle.removeProperty("--bottom");
+      rootStyle.removeProperty("--vivid");
     }
   });
 }
@@ -467,12 +521,12 @@ function tick() {
   if (!state?.id) return;
   const pos = seekMs ?? currentPosition();
   const ratio = state.duration ? Math.min(1, pos / state.duration) : 0;
-  el.fill.style.transform = `scaleX(${ratio})`;
+  el.fill.style.transform = el.dockFill.style.transform = `scaleX(${ratio})`;
   const sec = Math.floor(pos / 1000);
   if (sec !== lastSecond) {
     lastSecond = sec;
-    el.tPos.textContent = fmt(pos);
-    el.track.setAttribute("aria-valuenow", String(Math.round(ratio * 100)));
+    el.tPos.textContent = el.dockPos.textContent = fmt(pos);
+    for (const t of [el.track, el.dockTrack]) t.setAttribute("aria-valuenow", String(Math.round(ratio * 100)));
   }
   // track finished -> ask right away instead of waiting for the next poll
   if (state.playing && pos >= state.duration && performance.now() - fetchedAt > 900) {
@@ -652,12 +706,13 @@ async function toggleLike() {
 
 let volumeTimer = null;
 
-function onVolumeInput() {
-  paintRange(el.volume);
+function onVolumeInput(e) {
+  const input = e.currentTarget;
+  paintRange(input);
   clearTimeout(volumeTimer);
   volumeTimer = setTimeout(async () => {
     volumeTimer = null;
-    const v = Number(el.volume.value);
+    const v = Number(input.value);
     if (state?.device) state.device.volume_percent = v;
     try {
       await api.volume(v, deviceId());
@@ -750,19 +805,19 @@ function coverEnter() {
 }
 
 // Dragging the progress bar
-function bindSeek() {
+function bindSeek(track, wrap) {
   const toMs = (clientX) => {
-    const r = el.track.getBoundingClientRect();
+    const r = track.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
     return ratio * (state?.duration || 0);
   };
-  el.track.addEventListener("pointerdown", (e) => {
+  track.addEventListener("pointerdown", (e) => {
     if (!state?.id) return;
-    el.track.setPointerCapture(e.pointerId);
-    el.progress.classList.add("is-seeking");
+    track.setPointerCapture(e.pointerId);
+    wrap.classList.add("is-seeking");
     seekMs = toMs(e.clientX);
   });
-  el.track.addEventListener("pointermove", (e) => {
+  track.addEventListener("pointermove", (e) => {
     if (seekMs === null) return;
     seekMs = toMs(e.clientX);
   });
@@ -770,12 +825,12 @@ function bindSeek() {
     if (seekMs === null) return;
     const ms = e.type === "pointercancel" ? null : toMs(e.clientX);
     seekMs = null;
-    el.progress.classList.remove("is-seeking");
+    wrap.classList.remove("is-seeking");
     if (ms !== null) seekTo(ms);
   };
-  el.track.addEventListener("pointerup", end);
-  el.track.addEventListener("pointercancel", end);
-  el.track.addEventListener("keydown", (e) => {
+  track.addEventListener("pointerup", end);
+  track.addEventListener("pointercancel", end);
+  track.addEventListener("keydown", (e) => {
     if (!state?.id) return;
     const step = e.key === "ArrowRight" ? 10000 : e.key === "ArrowLeft" ? -10000 : 0;
     if (!step) return;
@@ -854,8 +909,7 @@ async function playBody(body) {
   settle([400, 1200, 2500]);
 }
 
-async function playFromList(uri) {
-  const ctx = recentContext.get(uri);
+async function playFromList(uri, ctx = recentContext.get(uri)) {
   const body = ctx && /^(album|playlist)$/.test(ctx.type) ? { context_uri: ctx.uri, offset: { uri } } : { uris: [uri] };
   try {
     await playBody(body);
@@ -919,6 +973,50 @@ async function chooseDevice(id) {
 function typeLabel(type) {
   const map = { Computer: "Computer", Smartphone: "Phone", Speaker: "Speaker", TV: "TV", Tablet: "Tablet", CastAudio: "Cast speaker", CastVideo: "Chromecast", AVR: "Receiver", GameConsole: "Console", Automobile: "Car" };
   return map[type] || type || "Device";
+}
+
+// ------------------------------------------------------------------
+// Home, pages and the full player
+// ------------------------------------------------------------------
+
+// large screens scroll inside the main column, phones scroll the document
+const scroller = () => (wide.matches ? el.main : document.scrollingElement);
+
+let homeScroll = 0;
+
+// true: search results or a playlist/album page, false: the home screen
+function showPage(open) {
+  if (el.page.hidden === !open && !open) return;
+  if (open && !el.home.hidden) homeScroll = scroller().scrollTop;
+  el.home.hidden = open;
+  el.page.hidden = !open;
+  if (open) closePlayer();
+  if (!wide.matches) closeSheet();
+  scroller().scrollTop = open ? 0 : homeScroll;
+}
+
+function openPlayer() {
+  el.player.classList.add("np-open");
+  $("#btn-collapse").focus({ preventScroll: true });
+}
+
+function closePlayer() {
+  el.player.classList.remove("np-open");
+}
+
+let recentAt = 0;
+
+// "Recently played" on the home screen, at most once a minute
+async function loadRecent() {
+  if (!api || Date.now() - recentAt < 60000) return;
+  recentAt = Date.now();
+  const from = api;
+  try {
+    const r = await api.recent();
+    if (api === from) home.setRecent(r?.items || []);
+  } catch {
+    /* just a bonus, the section stays hidden */
+  }
 }
 
 // ------------------------------------------------------------------
@@ -1056,13 +1154,26 @@ function bindEvents() {
   el.repeat.addEventListener("click", cycleRepeat);
   el.like.addEventListener("click", toggleLike);
   el.volume.addEventListener("input", onVolumeInput);
-  bindSeek();
+  el.dockVolume.addEventListener("input", onVolumeInput);
+  el.dockPlay.addEventListener("click", togglePlay);
+  $("#dock-next").addEventListener("click", () => skip(1));
+  $("#dock-prev").addEventListener("click", () => skip(-1));
+  $("#dock-open").addEventListener("click", openPlayer);
+  $("#dock-device").addEventListener("click", () => openDevices());
+  $("#btn-collapse").addEventListener("click", closePlayer);
+  $("#btn-home").addEventListener("click", () => {
+    closePlayer();
+    library.goHome();
+    scroller().scrollTop = 0;
+  });
+  bindSeek(el.track, el.progress);
+  bindSeek(el.dockTrack, el.dockProgress);
   bindCoverSwipe();
 
-  el.deviceBtn.addEventListener("click", openDevices);
+  el.deviceBtn.addEventListener("click", () => openDevices());
   $("#btn-queue").addEventListener("click", () => {
-    openSheet(el.side);
-    showTab(tab === "library" ? "queue" : tab);
+    if (!wide.matches) openSheet(el.side);
+    showTab("queue");
   });
   $("#btn-library").addEventListener("click", () => {
     openSheet(el.side);
@@ -1096,7 +1207,10 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeSheet();
+    if (e.key === "Escape") {
+      if (openSheetEl) closeSheet();
+      else closePlayer();
+    }
     if (e.code === "Space" && !el.player.hidden && !/INPUT|BUTTON/.test(document.activeElement?.tagName)) {
       e.preventDefault();
       togglePlay();
@@ -1104,7 +1218,11 @@ function bindEvents() {
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") saveSnapshot(state, true);
-    if (document.visibilityState === "visible" && api) refresh();
+    if (document.visibilityState === "visible" && api) {
+      refresh();
+      home.greet();
+      loadRecent();
+    }
   });
   wide.addEventListener("change", () => {
     if (wide.matches) {

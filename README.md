@@ -6,13 +6,13 @@ Built on the Spotify Web API with a glassy, cover-tinted interface. No framework
 **Live:** https://ssh4d0ww.github.io/nachklang/ (tap “Try the demo” to use it without a Spotify account)
 
 <p>
+  <img src="docs/screenshots/home.jpg" width="200" alt="Home screen with greeting, current track and library cards">
   <img src="docs/screenshots/player.jpg" width="200" alt="Player with a blurred, tinted cover background">
-  <img src="docs/screenshots/library.jpg" width="200" alt="Library with Liked Songs, playlists and albums">
   <img src="docs/screenshots/playlist.jpg" width="200" alt="Playlist view with play and shuffle">
   <img src="docs/screenshots/search.jpg" width="200" alt="Search for songs, artists and albums">
 </p>
 
-<img src="docs/screenshots/desktop.jpg" width="820" alt="Two-column layout on desktop">
+<img src="docs/screenshots/desktop.jpg" width="820" alt="Desktop layout with sidebar, home screen and floating player bar">
 
 <sub>Screenshots from demo mode: titles, artists and covers are made up.</sub>
 
@@ -22,6 +22,8 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 
 ## Features
 
+- **Home:** a greeting for the time of day with the current track, library cards in the colors of their own covers, and recently played tracks
+- **Player bar:** always at hand; click the track to open the full player
 - **Player:** large cover, play/pause, previous/next, seek by dragging, shuffle, repeat (off / all / one), volume
 - **Swipe:** swipe the cover left for the next track, right for the previous one
 - **Pause and resume:** after pausing, the last track stays on screen and resumes at the same position, even when Spotify has gone idle
@@ -32,7 +34,7 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 - **Liked Songs:** save and remove tracks with the heart
 - **Installable:** runs full screen from the home screen, and the app shell works offline
 - **Demo mode:** fully usable without a Spotify account
-- **Responsive:** bottom sheets on phones, two columns on large screens
+- **Responsive:** bottom sheets on phones, a sidebar with library and queue on large screens
 
 ## Tech
 
@@ -47,7 +49,7 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 
 ```mermaid
 flowchart LR
-  UI["UI<br/>app.js · library.js"] --> API["api.js<br/>Spotify Web API"]
+  UI["UI<br/>app.js · home.js · library.js"] --> API["api.js<br/>Spotify Web API"]
   UI --> DEMO["demo.js<br/>simulated API"]
   API --> AUTH["auth.js<br/>PKCE login"]
   API --> SP[("Spotify")]
@@ -68,11 +70,12 @@ flowchart LR
 index.html            page structure
 css/app.css           styles (glass, sheets, phone and desktop layouts)
 js/app.js             state, player, devices, queue, swipe gestures, resume
+js/home.js            home screen: greeting, cards, recently played
 js/library.js         library, playlists, albums, artists, search
 js/api.js             Spotify Web API (only the endpoints needed)
 js/auth.js            PKCE login, storing and refreshing tokens
 js/demo.js            simulation for demo mode
-js/color.js           base color from the cover
+js/color.js           base and accent color from the cover
 js/icons.js           custom line icons
 js/store.js           storage with a fallback when localStorage is blocked
 js/config.js          Client ID, Redirect URI, scopes

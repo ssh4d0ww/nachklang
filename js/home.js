@@ -1,0 +1,148 @@
+// Home screen: a greeting with the current track, colorful shortcuts to the
+// library and the recently played tracks.
+import { icon } from "./icons.js";
+import { coverTint } from "./color.js";
+import { pickImage } from "./library.js";
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const MAX_CARDS = 8;
+
+export function greeting(hour, name = "") {
+  const who = name ? `, ${name}` : "";
+  if (hour >= 5 && hour < 12) return `Good morning${who}`;
+  if (hour >= 12 && hour < 18) return `Good afternoon${who}`;
+  if (hour >= 18 && hour < 23) return `Good evening${who}`;
+  return `Still up${who}?`;
+}
+
+export function createHome(ctx) {
+  const el = {
+    greeting: $("#greeting"),
+    title: $("#hero-title"),
+    artist: $("#hero-artist"),
+    play: $("#hero-play"),
+    cover: $("#hero-cover"),
+    img: $("#hero-img"),
+    cards: $("#cards"),
+    shelf: $("#shelf"),
+    recent: $("#recent-section"),
+  };
+
+  let name = "";
+  let contextUri = null;
+  let recentContext = new Map();
+  const tints = new Map(); // image url -> "r g b" or null
+
+  function greet() {
+    el.greeting.textContent = greeting(new Date().getHours(), name);
+  }
+
+  function setName(n) {
+    name = n;
+    greet();
+  }
+
+  function reset() {
+    name = "";
+    contextUri = null;
+    greet();
+    el.cards.innerHTML = Array.from({ length: 6 }, () => `<div class="card skeleton"><span class="thumb"></span><span class="row-text"><div class="bar" style="width:55%"></div><div class="bar" style="width:30%"></div></span></div>`).join("");
+    el.shelf.innerHTML = "";
+    el.recent.hidden = true;
+  }
+
+  // called on every render of the player
+  function setState(s) {
+    const has = !!s?.id;
+    el.title.textContent = has ? s.name : "Nothing playing";
+    el.artist.textContent = has ? s.artists : s?.device ? `Ready on ${s.device.name}` : "Start Spotify or pick a device.";
+    el.play.textContent = !has ? "Choose device" : s.playing ? "Pause" : "Play";
+    const url = has ? s.cover : "";
+    if ((el.img.dataset.src || "") !== url) {
+      el.img.dataset.src = url;
+      if (url) el.img.src = url;
+      else el.img.removeAttribute("src");
+    }
+    contextUri = s?.contextUri || null;
+    markCurrent();
+  }
+
+  // which card is the current playback coming from?
+  function markCurrent() {
+    for (const card of el.cards.querySelectorAll(".card[data-kind]")) {
+      const { kind, id } = card.dataset;
+      const on = !!contextUri && (kind === "liked" ? contextUri.endsWith(":collection") : contextUri === `spotify:${kind}:${id}`);
+      card.classList.toggle("is-current", on);
+    }
+  }
+
+  function card({ kind, id = "", img, title, sub }) {
+    return `<div class="card" data-kind="${kind}" data-id="${esc(id)}"${img ? ` data-img="${esc(img)}"` : ""}>
+      <button class="card-open">
+        ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="thumb${kind === "liked" ? " liked-thumb" : ""}">${kind === "liked" ? icon("heartFilled") : ""}</span>`}
+        <span class="row-text"><span class="row-title">${esc(title)}</span><span class="row-sub">${esc(sub)}</span></span>
+      </button>
+      <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+      <button class="card-play" aria-label="Play ${esc(title)}"><span class="card-ic-play">${icon("play")}</span><span class="card-ic-pause">${icon("pause")}</span></button>
+    </div>`;
+  }
+
+  function setLibrary({ playlists, albums, likedTotal }) {
+    const items = [
+      { kind: "liked", title: "Liked Songs", sub: `${likedTotal} songs` },
+      ...playlists.map((p) => ({ kind: "playlist", id: p.id, img: pickImage(p.images, 120), title: p.name, sub: p.owner?.display_name || "Playlist" })),
+      ...albums.map((a) => ({ kind: "album", id: a.id, img: pickImage(a.images, 120), title: a.name, sub: (a.artists || []).map((x) => x.name).join(", ") })),
+    ].slice(0, MAX_CARDS);
+    el.cards.innerHTML = items.map(card).join("");
+    markCurrent();
+    for (const node of el.cards.querySelectorAll(".card[data-img]")) paint(node, node.dataset.img);
+  }
+
+  // give a card the color of its own cover
+  async function paint(node, url) {
+    if (!tints.has(url)) {
+      const rgb = await coverTint(url);
+      tints.set(url, rgb ? rgb.join(" ") : null);
+    }
+    const c = tints.get(url);
+    if (c) node.style.setProperty("--c", c);
+  }
+
+  function setRecent(items) {
+    const seen = new Set();
+    const list = items.filter((i) => i.track?.uri && !seen.has(i.track.uri) && seen.add(i.track.uri)).slice(0, 12);
+    recentContext = new Map(list.map((i) => [i.track.uri, i.context]));
+    el.recent.hidden = !list.length;
+    el.shelf.innerHTML = list
+      .map(({ track: t }) => {
+        const img = pickImage(t.album?.images || t.images || t.show?.images, 300);
+        return `<button class="tile" data-uri="${esc(t.uri)}">
+          ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}
+          <span class="row-title">${esc(t.name)}</span>
+          <span class="row-sub">${esc((t.artists || []).map((a) => a.name).join(", ") || t.show?.name)}</span>
+        </button>`;
+      })
+      .join("");
+  }
+
+  el.cards.addEventListener("click", (e) => {
+    const node = e.target.closest(".card[data-kind]");
+    if (!node) return;
+    const { kind, id } = node.dataset;
+    if (!e.target.closest(".card-play")) return ctx.open(kind, id);
+    if (node.classList.contains("is-current")) return ctx.togglePlay();
+    ctx.playEntity(kind, id);
+  });
+  el.shelf.addEventListener("click", (e) => {
+    const tile = e.target.closest(".tile");
+    if (tile) ctx.playRecent(tile.dataset.uri, recentContext.get(tile.dataset.uri));
+  });
+  el.play.addEventListener("click", ctx.togglePlay);
+  el.cover.addEventListener("click", ctx.openPlayer);
+  $("#hero-shuffle").addEventListener("click", () => ctx.playEntity("liked", "", true));
+
+  greet();
+  return { greet, setName, setState, setLibrary, setRecent, reset };
+}

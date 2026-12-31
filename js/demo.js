@@ -140,6 +140,7 @@ export function createDemoApi() {
     at: 0,
     added: 0, // tracks inserted via "Add to queue"
     playing: true,
+    context: null,
     start: 42000,
     since: Date.now(),
     shuffle: false,
@@ -214,7 +215,7 @@ export function createDemoApi() {
         progress_ms: position(),
         is_playing: s.playing,
         item: items[current()],
-        context: null,
+        context: s.context,
       };
     },
     async play(_deviceId, body) {
@@ -224,9 +225,11 @@ export function createDemoApi() {
         if (!list?.length) throw fail(404, "Nothing to play.");
         const off = body.offset?.uri ? list.indexOf(byUri.get(body.offset.uri)) : body.offset?.position ?? 0;
         setList(list, off);
+        s.context = { uri: body.context_uri, type: body.context_uri.split(":")[1] };
       } else if (body?.uris?.length) {
         const list = body.uris.map((u) => byUri.get(u)).filter((i) => i !== undefined);
         setList(list, body.offset?.position ?? 0);
+        s.context = null;
       } else {
         setPos(position());
       }

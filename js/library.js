@@ -1,5 +1,7 @@
 // Library and search: Liked Songs, playlists, albums, artists.
-// Views live on a stack; "Back" pops the top one.
+// The overview list lives in the sidebar. Search results and detail views open
+// in the main area; they live on a stack and "Back" pops the top one. An empty
+// stack means the home screen is showing.
 import { icon } from "./icons.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -28,7 +30,8 @@ const skeleton = (n = 6) =>
   Array.from({ length: n }, () => `<li><div class="row skeleton"><span class="thumb"></span><span class="row-text"><div class="bar" style="width:62%"></div><div class="bar" style="width:36%"></div></span></div></li>`).join("");
 
 export function createLibrary(ctx) {
-  const root = document.querySelector("#lib");
+  const list = document.querySelector("#lib"); // overview in the sidebar
+  const root = document.querySelector("#page"); // main area
   const input = document.querySelector("#search");
   const clearBtn = document.querySelector("#search-clear");
 
@@ -37,6 +40,7 @@ export function createLibrary(ctx) {
   let me = null;
   let searchTimer = null;
   let token = 0;
+  let listToken = 0;
 
   const top = () => stack[stack.length - 1];
 
@@ -49,10 +53,10 @@ export function createLibrary(ctx) {
   // Public functions
   // ------------------------------------------------------------
 
+  // load (or refresh) the overview
   function show() {
-    if (!stack.length) stack = [{ kind: "home" }];
-    if (top().kind === "home" && home && Date.now() - home.at > 5 * 60000) home = null;
-    render();
+    if (home && Date.now() - home.at > 5 * 60000) home = null;
+    return renderOverview();
   }
 
   function reset() {
@@ -61,7 +65,33 @@ export function createLibrary(ctx) {
     me = null;
     input.value = "";
     clearBtn.hidden = true;
+    list.innerHTML = "";
     root.innerHTML = "";
+    token++;
+    listToken++;
+  }
+
+  function open(kind, id) {
+    push({ kind, id, meta: kind === "playlist" ? findPlaylist(id) : null });
+  }
+
+  // back to the home screen
+  function goHome() {
+    stack = [];
+    input.value = "";
+    clearBtn.hidden = true;
+    render();
+  }
+
+  // play something without opening it first
+  async function playEntity(kind, id, shuffle = false) {
+    const view = { kind, id, uri: `spotify:${kind}:${id}` };
+    try {
+      if (kind === "liked") await loadDetail(view);
+    } catch (e) {
+      return ctx.handleError(e);
+    }
+    return playFrom(view, null, shuffle);
   }
 
   // ------------------------------------------------------------
@@ -71,8 +101,11 @@ export function createLibrary(ctx) {
   function render() {
     const view = top();
     const t = ++token;
-    root.scrollTop = 0;
-    if (view.kind === "home") return renderHome(t);
+    ctx.viewChanged(!!view);
+    if (!view) {
+      root.innerHTML = "";
+      return;
+    }
     if (view.kind === "search") return renderSearch(view, t);
     return renderDetail(view, t);
   }
@@ -108,12 +141,13 @@ export function createLibrary(ctx) {
     entityRow({ open: `album:${al.id}`, img: pickImage(al.images, 120), title: al.name, sub: `${al.album_type === "single" ? "Single" : "Album"} · ${artistNames(al)}` });
   const artistRow = (ar) => entityRow({ open: `artist:${ar.id}`, img: pickImage(ar.images, 120), title: ar.name, sub: "Artist", round: true });
 
-  async function renderHome(t) {
+  async function renderOverview() {
+    const t = ++listToken;
     if (!home) {
-      root.innerHTML = `<ul class="track-list">${skeleton(7)}</ul>`;
+      if (!list.children.length) list.innerHTML = `<ul class="track-list">${skeleton(7)}</ul>`;
       const api = ctx.api();
       const [pl, al, li] = await Promise.allSettled([api.myPlaylists(0), api.savedAlbums(0), api.savedTracks(0)]);
-      if (done(t)) return;
+      if (t !== listToken) return;
       const val = (r) => (r.status === "fulfilled" ? r.value : null);
       home = {
         playlists: val(pl), albums: val(al), liked: val(li), at: Date.now(),
@@ -123,7 +157,7 @@ export function createLibrary(ctx) {
       if (home.error) {
         const msg = home.error.message;
         home = null;
-        root.innerHTML = `<p class="list-empty">${esc(msg || "Your library could not be loaded.")}</p>`;
+        list.innerHTML = `<p class="list-empty">${esc(msg || "Your library could not be loaded.")}</p>`;
         return;
       }
     }
@@ -139,7 +173,8 @@ export function createLibrary(ctx) {
     const playlistError = !home.playlists && home.playlistError ? `<li class="list-empty small">Playlists could not be loaded: ${esc(home.playlistError)}</li>` : "";
     const albums = (home.albums?.items || []).map((e) => e?.album).filter(Boolean);
     const likedTotal = home.liked?.total ?? 0;
-    root.innerHTML = `<ul class="track-list">
+    ctx.overview({ playlists, albums, likedTotal });
+    list.innerHTML = `<ul class="track-list">
         <li><button class="row" data-open="liked:">
           <span class="thumb liked-thumb">${icon("heartFilled")}</span>
           <span class="row-text"><div class="row-title">Liked Songs</div><div class="row-sub">${likedTotal} songs</div></span>
@@ -227,7 +262,7 @@ export function createLibrary(ctx) {
 
   function backBar() {
     const prev = stack[stack.length - 2];
-    const label = !prev ? "Library" : prev.kind === "home" ? "Library" : prev.kind === "search" ? "Search" : prev.title || "Back";
+    const label = !prev ? "Home" : prev.kind === "search" ? "Search" : prev.title || "Back";
     return `<div class="lib-top"><button class="back-btn" data-back>${icon("back")}<span>${esc(label)}</span></button></div>`;
   }
 
@@ -291,6 +326,9 @@ export function createLibrary(ctx) {
       if (which === "playlists" && home?.playlists) {
         const res = await api.myPlaylists(home.playlists.items.length);
         home.playlists = { ...res, items: [...home.playlists.items, ...(res.items || [])] };
+        const scroll = list.scrollTop;
+        await renderOverview();
+        list.scrollTop = scroll;
       } else {
         const view = top();
         const res = view.kind === "liked" ? await api.savedTracks(view.offset)
@@ -300,10 +338,10 @@ export function createLibrary(ctx) {
         view.tracks = [...view.tracks, ...more];
         view.offset += 50;
         view.next = !!res.next;
+        const scroll = ctx.scroller().scrollTop;
+        render();
+        ctx.scroller().scrollTop = scroll;
       }
-      const scroll = root.scrollTop;
-      render();
-      requestAnimationFrame(() => (root.scrollTop = scroll));
     } catch (e) {
       ctx.handleError(e);
     }
@@ -351,16 +389,18 @@ export function createLibrary(ctx) {
     render();
   }
 
-  root.addEventListener("click", async (e) => {
+  const onClick = async (e) => {
     const t = e.target.closest("button");
     if (!t) return;
     if (t.matches("[data-back]")) {
       stack.pop();
-      if (!stack.length) stack = [{ kind: "home" }];
-      render();
+      if (!stack.length) goHome();
+      else render();
     } else if (t.dataset.open) {
       const [kind, id] = t.dataset.open.split(":");
-      push({ kind, id, meta: kind === "playlist" ? findPlaylist(id) : null });
+      // from the sidebar: start a fresh path instead of stacking endlessly
+      if (list.contains(t)) stack = [];
+      open(kind, id);
     } else if (t.dataset.queue) {
       try {
         await ctx.api().addToQueue(t.dataset.queue, ctx.deviceId());
@@ -381,7 +421,9 @@ export function createLibrary(ctx) {
       t.disabled = true;
       loadMore(t.dataset.more);
     }
-  });
+  };
+  list.addEventListener("click", onClick);
+  root.addEventListener("click", onClick);
 
   input.addEventListener("input", () => {
     const q = input.value.trim();
@@ -390,7 +432,7 @@ export function createLibrary(ctx) {
     searchTimer = setTimeout(() => {
       if (q.length < 2) {
         if (stack[0]?.kind === "search") {
-          stack = [{ kind: "home" }];
+          stack = [];
           render();
         }
         return;
@@ -408,10 +450,10 @@ export function createLibrary(ctx) {
   clearBtn.addEventListener("click", () => {
     input.value = "";
     clearBtn.hidden = true;
-    stack = [{ kind: "home" }];
+    stack = [];
     render();
     input.focus();
   });
 
-  return { show, reset };
+  return { show, reset, open, goHome, playEntity };
 }

@@ -41,3 +41,13 @@ function darken([r, g, b]) {
   const f = target / max;
   return [r, g, b].map((v) => Math.round(v * f));
 }
+
+// A bright version of the cover color for buttons with dark text on top.
+export function vivid(rgb) {
+  const f = 235 / Math.max(...rgb, 1);
+  let c = rgb.map((v) => v * f);
+  // mix in white until dark text is readable (pure blue is far too dark)
+  const lum = ([r, g, b]) => 0.2126 * (r / 255) ** 2.2 + 0.7152 * (g / 255) ** 2.2 + 0.0722 * (b / 255) ** 2.2;
+  for (let i = 0; i < 20 && lum(c) < 0.42; i++) c = c.map((v) => v + (255 - v) * 0.1);
+  return c.map(Math.round);
+}
