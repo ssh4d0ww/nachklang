@@ -145,9 +145,10 @@ export function createEcho(canvas, img) {
     g.globalAlpha = 1;
   }
 
-  function setColors(a, b) {
+  // ring: three colors for the band, otherwise made from the two lights
+  function setColors(a, b, ring) {
     const [x, y] = [a, b].map((v) => v.map(Math.round));
-    colors = [x, y, turn(x, -58)];
+    colors = ring || [x, y, turn(x, -58)];
   }
 
   return { frame, setColors };

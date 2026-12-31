@@ -69,5 +69,42 @@ export function createRadio({ api, heard }) {
     return cache.get(track.id);
   }
 
-  return { similar, reset: () => cache.clear() };
+  // One song that fits this listener: sometimes an old favorite, more often one
+  // that is new but close to what they love. { track, isNew } or null.
+  let lastSurprise = null;
+
+  async function surprise() {
+    const any = (list) => list[Math.floor(Math.random() * list.length)];
+    const mixed = (list) => [...list].sort(() => Math.random() - 0.5);
+    const total = (await api().savedTracks(0).catch(() => null))?.total || 0;
+    const [liked, now, longer] = await Promise.all([
+      api().savedTracks(Math.floor(Math.random() * Math.max(1, total - 49))).catch(() => null),
+      api().top("tracks", "short_term").catch(() => null),
+      api().top("tracks", "medium_term").catch(() => null),
+    ]);
+    const likes = (liked?.items || []).map((e) => e.track || e.item).filter((t) => t?.id);
+    const loved = [...(now?.items || []), ...(longer?.items || [])].filter((t) => t?.id);
+    const fresh = (t) => t && t.id !== lastSurprise && !heard().includes(t.id);
+    const favorite = () => any(likes.filter(fresh)) || any(loved.filter(fresh)) || any(likes);
+
+    if (Math.random() > 0.35) {
+      // two songs from right now, one from this year, two from all the likes
+      const seeds = [...mixed(now?.items || []).slice(0, 2), ...mixed(longer?.items || []).slice(0, 1), ...mixed(likes).slice(0, 2)].filter((t) => t?.id);
+      let found = api().similar ? await api().similar(seeds[0]?.id) : await recommended(seeds.map((t) => t.id));
+      if (!found.length && seeds.length) found = await byArtists(any(seeds));
+      const known = new Set([...likes, ...loved].map((t) => t.id));
+      found = mixed(found.filter((t) => fresh(t) && (api().similar || !known.has(t.id))).slice(0, 15)).slice(0, 6);
+      const saved = found.length ? await api().isSaved(found.map((t) => t.uri)).catch(() => []) : [];
+      for (const [i, t] of found.entries()) {
+        if (saved[i]) continue;
+        const track = t.name ? t : await api().track(t.id).catch(() => null);
+        if (track?.uri) return (lastSurprise = track.id), { track, isNew: true };
+      }
+    }
+    const track = favorite();
+    lastSurprise = track?.id;
+    return track ? { track, isNew: false } : null;
+  }
+
+  return { similar, surprise, reset: () => cache.clear() };
 }

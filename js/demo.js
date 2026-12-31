@@ -374,6 +374,18 @@ export function createDemoApi() {
     async savedShows() {
       return page([0, 4].map((i) => ({ show: { id: `s${i}`, uri: `spotify:show:s${i}`, name: ["Quiet Machines", "Late Signals"][i ? 1 : 0], publisher: "Made-up podcast", images: albums[i % albums.length].images } })));
     },
+    async playlist(id) {
+      throw fail(404, "Not found.");
+    },
+    async show(id) {
+      const i = id === "s4" ? 1 : 0;
+      return { ...(await this.savedShows()).items[i].show, total_episodes: 6 };
+    },
+    async showEpisodes(id) {
+      const images = albums[id === "s4" ? 4 : 0].images;
+      return page(["Why old tape sounds warm", "The room is an instrument", "Counting to four", "A song in one take", "Silence, please", "First episode"].map((name, i) => ({ id: `${id}e${i}`, uri: `spotify:episode:${id}e${i}`, name, images, duration_ms: (31 + i * 7) * 60000 })));
+    },
+    mixes: () => ["Daily Mix 1", "Daily Mix 2", "Discover Weekly", "Night Radio", "Release Radar", "Chill Mix"].map((name, i) => ({ id: `mix${i}`, name, img: drawCover([[262, 190], [330, 20], [170, 215], [285, 320], [30, 350], [205, 160]][i], i + 20, 300, false) })),
     async similar(id) {
       await sleep(300);
       return items.filter((t) => t.id !== id).sort(() => Math.random() - 0.5);

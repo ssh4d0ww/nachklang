@@ -5,6 +5,8 @@
 import { glide } from "./ui.js";
 import { icon } from "./icons.js";
 import { fly, landed } from "./motion.js";
+import { parseLink } from "./links.js";
+import { store } from "./store.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -38,7 +40,11 @@ export function createLibrary(ctx) {
   const clearBtn = document.querySelector("#search-clear");
 
   let stack = [];
-  let home = null; // { playlists, albums, liked, at }
+  let ahead = []; // where "forward" leads after going back
+  let home = null; // { playlists, albums, liked, shows, artists, me, at }
+  let chip = ""; // only this kind in the sidebar
+  let find = ""; // text in the field above the list
+  let sort = store.get("nk.libSort") || "recent";
   let me = null;
   let searchTimer = null;
   let token = 0;
@@ -63,6 +69,7 @@ export function createLibrary(ctx) {
 
   function reset() {
     stack = [];
+    ahead = [];
     home = null;
     me = null;
     input.value = "";
@@ -81,7 +88,11 @@ export function createLibrary(ctx) {
       preview: { image: cover?.currentSrc || "", title: source?.querySelector(".row-title")?.textContent || "" },
     };
     fly(cover, () => {
-      if (fresh) stack = [];
+      if (fresh) {
+        stack = [];
+        input.value = "";
+        clearBtn.hidden = true;
+      }
       push(view);
     }, () => root.querySelector(".detail-cover"));
   }
@@ -89,14 +100,21 @@ export function createLibrary(ctx) {
   function back() {
     const view = top();
     fly(root.querySelector(".detail-cover"), () => {
-      stack.pop();
+      ahead.push(stack.pop());
       if (stack.length) render();
-      else goHome();
+      else goHome(true);
     }, () => (stack.length ? root.querySelector(`[data-open="${CSS.escape(`${view.kind}:${view.id}`)}"] img`) : ctx.cardCover(view.kind, view.id)));
   }
 
+  function forward() {
+    if (!ahead.length) return;
+    stack.push(ahead.pop());
+    render();
+  }
+
   // back to the home screen
-  function goHome() {
+  function goHome(keep = false) {
+    if (keep !== true) ahead = [];
     stack = [];
     input.value = "";
     clearBtn.hidden = true;
@@ -121,7 +139,7 @@ export function createLibrary(ctx) {
   function render() {
     const view = top();
     const t = ++token;
-    ctx.viewChanged(!!view);
+    ctx.viewChanged(!!view, { back: !!view, forward: ahead.length > 0 });
     if (!view) {
       root.innerHTML = "";
       return;
@@ -167,16 +185,27 @@ export function createLibrary(ctx) {
     entityRow({ open: `album:${al.id}`, img: pickImage(al.images, 120), title: al.name, sub: `${al.album_type === "single" ? "Single" : "Album"} · ${artistNames(al)}` });
   const artistRow = (ar) => entityRow({ open: `artist:${ar.id}`, img: pickImage(ar.images, 120), title: ar.name, sub: "Artist", round: true });
 
+  // all playlists, 50 at a time
+  async function allPlaylists(api) {
+    const first = await api.myPlaylists(0);
+    const items = [...(first.items || [])];
+    for (let page = first, n = 1; page.next && n < 6; n++) {
+      page = await api.myPlaylists(n * 50).catch(() => ({ items: [] }));
+      items.push(...(page.items || []));
+    }
+    return items.filter(Boolean);
+  }
+
   async function renderOverview() {
     const t = ++listToken;
     if (!home) {
       if (!list.children.length) list.innerHTML = `<ul class="track-list">${skeleton(7)}</ul>`;
       const api = ctx.api();
-      const [pl, al, li, sh] = await Promise.allSettled([api.myPlaylists(0), api.savedAlbums(0), api.savedTracks(0), api.savedShows()]);
+      const [pl, al, li, sh, ar] = await Promise.allSettled([allPlaylists(api), api.savedAlbums(0), api.savedTracks(0), api.savedShows(), api.top("artists", "medium_term"), getMe()]);
       if (t !== listToken) return;
       const val = (r) => (r.status === "fulfilled" ? r.value : null);
       home = {
-        playlists: val(pl), albums: val(al), liked: val(li), shows: val(sh), at: Date.now(),
+        playlists: val(pl), albums: val(al), liked: val(li), shows: val(sh), artists: val(ar), at: Date.now(),
         playlistError: pl.status === "rejected" ? pl.reason?.message || "Error" : null,
         error: [pl, al, li].every((r) => r.status === "rejected") ? pl.reason : null,
       };
@@ -187,33 +216,68 @@ export function createLibrary(ctx) {
         return;
       }
     }
-    const playlists = (home.playlists?.items || []).filter(Boolean);
+    ctx.overview({ items: entries(), likedTotal: home.liked?.total ?? 0, artists: (home.artists?.items || []).filter(Boolean) });
+    renderList();
+  }
+
+  // everything in the library in one shape, in the order of the last use
+  function entries() {
+    const own = (home.playlists || []).map((p) => ({ kind: "playlist", id: p.id, img: pickImage(p.images, 120), title: p.name, by: p.owner?.id === me?.id ? "You" : p.owner?.display_name || "" }));
+    const have = new Set(own.map((p) => p.id));
+    const more = ctx.links.all().filter((p) => !have.has(p.id)).map((p) => ({ kind: "playlist", id: p.id, img: p.img, title: p.name, by: p.spotify ? "Spotify" : "", extra: true }));
+    const all = [
+      ...own,
+      ...more,
+      ...(home.albums?.items || []).map((e) => e?.album).filter(Boolean).map((a) => ({ kind: "album", id: a.id, img: pickImage(a.images, 120), title: a.name, by: artistNames(a), single: a.album_type === "single" })),
+      ...(home.shows?.items || []).map((e) => e?.show).filter(Boolean).map((p) => ({ kind: "show", id: p.id, img: pickImage(p.images, 120), title: p.name, by: p.publisher || "" })),
+      ...(home.artists?.items || []).filter(Boolean).map((a) => ({ kind: "artist", id: a.id, img: pickImage(a.images, 120), title: a.name, by: "" })),
+    ];
+    const rank = (x) => ctx.recency(`spotify:${x.kind}:${x.id}`);
+    return all.map((x, i) => [x, rank(x), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([x]) => x);
+  }
+
+  const KINDS = [["playlist", "Playlists"], ["album", "Albums"], ["artist", "Artists"], ["show", "Podcasts"]];
+  const KIND = { playlist: "Playlist", album: "Album", artist: "Artist", show: "Podcast" };
+
+  function renderList() {
+    if (!home) return;
+    let items = entries();
+    const chips = document.querySelector("#lib-chips");
+    const kinds = KINDS.filter(([k]) => items.some((x) => x.kind === k));
+    if (chip && !kinds.some(([k]) => k === chip)) chip = "";
+    chips.innerHTML = kinds.map(([k, l]) => `<button data-chip="${k}" aria-pressed="${k === chip}">${l}</button>`).join("");
+    const q = find.toLowerCase();
+    items = items.filter((x) => (!chip || x.kind === chip) && (!q || `${x.title} ${x.by}`.toLowerCase().includes(q)));
+    if (sort === "name") items.sort((a, b) => a.title.localeCompare(b.title));
+    if (sort === "by") items.sort((a, b) => (a.by || "\uffff").localeCompare(b.by || "\uffff") || a.title.localeCompare(b.title));
     // login from before the update: no permission for private playlists
     const reconnect = ctx.needsReconnect?.()
       ? `<li><button class="row" data-action="reconnect">
           <span class="thumb liked-thumb">${icon("library")}</span>
           <span class="row-text"><div class="row-title">Unlock playlists</div><div class="row-sub">Reconnect to Spotify once</div></span>
-          <span class="row-chev">${icon("chevron")}</span>
         </button></li>`
       : "";
-    const playlistError = !home.playlists && home.playlistError ? `<li class="list-empty small">Playlists could not be loaded: ${esc(home.playlistError)}</li>` : "";
-    const albums = (home.albums?.items || []).map((e) => e?.album).filter(Boolean);
-    const likedTotal = home.liked?.total ?? 0;
-    const shows = (home.shows?.items || []).map((e) => e?.show).filter(Boolean);
-    ctx.overview({ playlists, albums, shows, likedTotal });
-    list.innerHTML = `<ul class="track-list">
-        <li><button class="row" data-open="liked:">
-          <span class="thumb liked-thumb">${icon("heartFilled")}</span>
-          <span class="row-text"><div class="row-title">Liked Songs</div><div class="row-sub">${likedTotal} songs</div></span>
-          <span class="row-chev">${icon("chevron")}</span>
-        </button></li>
-        <li class="list-label">Playlists</li>
-        ${reconnect}
-        ${playlists.length ? playlists.map(playlistRow).join("") : playlistError || (reconnect ? "" : `<li class="list-empty small">No playlists yet.</li>`)}
-        ${home.playlists?.next ? `<li><button class="more-btn" data-more="playlists">Load more playlists</button></li>` : ""}
-        <li class="list-label">Albums</li>
-        ${albums.length ? albums.map(albumRow).join("") : `<li class="list-empty small">No saved albums yet.</li>`}
-      </ul>`;
+    const error = !home.playlists && home.playlistError ? `<li class="list-empty small">Playlists could not be loaded: ${esc(home.playlistError)}</li>` : "";
+    const rows = items.map((x) => entityRow({ open: `${x.kind}:${x.id}`, img: x.img, title: x.title, round: x.kind === "artist", chevron: false, sub: [x.single ? "Single" : KIND[x.kind], x.by].filter(Boolean).join(" · ") }));
+    list.innerHTML = `<ul class="track-list">${reconnect}${error}${rows.join("") || `<li class="list-empty small">${q ? `Nothing called “${esc(find)}”.` : "Nothing here yet."}</li>`}</ul>`;
+    ctx.highlight();
+  }
+
+  async function openLink({ kind, id }) {
+    if (kind === "playlist" || kind === "album" || kind === "artist" || kind === "show") {
+      stack = [];
+      return push({ kind, id, meta: kind === "playlist" ? findPlaylist(id) : null, preview: {} });
+    }
+    const uri = `spotify:${kind}:${id}`;
+    try {
+      const track = kind === "track" ? await ctx.api().track(id) : null;
+      goHome();
+      if (track) await ctx.playSong(track);
+      else await ctx.play({ uris: [uri] });
+      ctx.played();
+    } catch (e) {
+      ctx.handleError(e);
+    }
   }
 
   async function renderSearch(view, t) {
@@ -271,7 +335,7 @@ export function createLibrary(ctx) {
 
   async function renderDetail(view, t) {
     if (!view.loaded) {
-const p = view.preview || {};
+      const p = view.preview || {};
       root.innerHTML = `${backBar()}<div class="detail-head">${detailCover(view, p.image)}<div class="detail-text"><h3>${esc(p.title)}</h3></div></div><ul class="track-list">${skeleton(5)}</ul>`;
       try {
         await loadDetail(view);
@@ -299,6 +363,7 @@ const p = view.preview || {};
       <div class="detail-actions">
         <button class="btn-pill primary" data-action="play">${icon("play")}<span>Play</span></button>
         <button class="btn-pill" data-action="shuffle">${icon("shuffle")}<span>Shuffle</span></button>
+        ${view.kind === "playlist" && view.foreign ? `<button class="btn-pill" data-action="keep" aria-pressed="${!!ctx.links.get(view.id)?.kept}">${ctx.links.get(view.id)?.kept ? "Remove from library" : `${icon("plus")}<span>Add to library</span>`}</button>` : ""}
       </div>
       ${view.notice ? `<p class="notice">${esc(view.notice)}</p>` : ""}
       <ul class="track-list">${list}
@@ -335,7 +400,14 @@ const p = view.preview || {};
         tracks: (res.items || []).map(entryTrack).filter(Boolean), next: !!res.next, offset: 50, total: res.total,
       });
     } else if (view.kind === "playlist") {
-      const meta = view.meta || findPlaylist(view.id) || {};
+      let meta = view.meta || findPlaylist(view.id) || (await api.playlist(view.id).catch(() => null));
+      view.foreign = !(home?.playlists || []).some((p) => p.id === view.id);
+      if (!meta) {
+        // made by Spotify: the API hides it, the link preview knows its name
+        if (!ctx.links.get(view.id)?.name) await ctx.links.note(view.id);
+        const card = ctx.links.get(view.id);
+        meta = { name: card?.name, images: card?.img ? [{ url: card.img }] : [], owner: { display_name: card?.spotify ? "Spotify" : "" } };
+      }
       Object.assign(view, {
         label: "Playlist", title: meta.name || "Playlist", sub: [meta.owner?.display_name, countOf(meta) != null ? `${countOf(meta)} songs` : ""].filter(Boolean).join(" · "),
         image: pickImage(meta.images, 300), uri: meta.uri || `spotify:playlist:${view.id}`, tracks: [], total: countOf(meta),
@@ -347,8 +419,15 @@ const p = view.preview || {};
         view.offset = 50;
       } catch (e) {
         if (e.status !== 403 && e.status !== 404) throw e;
-        view.notice = "Spotify no longer shows the contents of playlists you don't own. You can still play them.";
+        view.tracks = ctx.heardFrom(view.uri);
+        view.notice = `Spotify does not show other apps what is inside this playlist. You can still play it.${view.tracks.length ? " These songs from it you heard lately:" : ""}`;
       }
+    } else if (view.kind === "show") {
+      const [show, res] = await Promise.all([api.show(view.id), api.showEpisodes(view.id, 0)]);
+      Object.assign(view, {
+        label: "Podcast", title: show.name, sub: [show.publisher, `${show.total_episodes ?? res.total ?? 0} episodes`].filter(Boolean).join(" · "),
+        image: pickImage(show.images, 300), uri: show.uri, tracks: (res.items || []).filter(Boolean).map((x) => ({ ...x, type: "episode", show })), next: !!res.next, offset: 50, total: res.total,
+      });
     } else if (view.kind === "album") {
       const al = await api.album(view.id);
       const tracks = (al.tracks?.items || []).map((x) => ({ ...x, album: x.album || { images: al.images, name: al.name } }));
@@ -368,7 +447,7 @@ const p = view.preview || {};
   }
 
   function findPlaylist(id) {
-    const lists = [home?.playlists?.items, ...stack.map((v) => v.result?.playlists?.items)];
+    const lists = [home?.playlists, ...stack.map((v) => v.result?.playlists?.items)];
     for (const l of lists) {
       const hit = (l || []).find((p) => p?.id === id);
       if (hit) return hit;
@@ -376,28 +455,21 @@ const p = view.preview || {};
     return null;
   }
 
-  async function loadMore(which) {
+  async function loadMore() {
     const api = ctx.api();
     try {
-      if (which === "playlists" && home?.playlists) {
-        const res = await api.myPlaylists(home.playlists.items.length);
-        home.playlists = { ...res, items: [...home.playlists.items, ...(res.items || [])] };
-        const scroll = list.scrollTop;
-        await renderOverview();
-        list.scrollTop = scroll;
-      } else {
-        const view = top();
-        const res = view.kind === "liked" ? await api.savedTracks(view.offset)
-          : view.kind === "album" ? await api.albumTracks(view.id, view.offset)
-          : await api.playlistItems(view.id, view.offset);
-        const more = (res.items || []).map((e) => (view.kind === "album" ? { ...e, album: { images: view.tracks[0]?.album?.images } } : entryTrack(e))).filter(Boolean);
-        view.tracks = [...view.tracks, ...more];
-        view.offset += 50;
-        view.next = !!res.next;
-        const scroll = ctx.scroller().scrollTop;
-        render();
-        ctx.scroller().scrollTop = scroll;
-      }
+      const view = top();
+      const res = view.kind === "liked" ? await api.savedTracks(view.offset)
+        : view.kind === "album" ? await api.albumTracks(view.id, view.offset)
+        : view.kind === "show" ? await api.showEpisodes(view.id, view.offset)
+        : await api.playlistItems(view.id, view.offset);
+      const more = (res.items || []).map((e) => (view.kind === "album" ? { ...e, album: { images: view.tracks[0]?.album?.images } } : view.kind === "show" ? { ...e, type: "episode", show: view.tracks[0]?.show } : entryTrack(e))).filter(Boolean);
+      view.tracks = [...view.tracks, ...more];
+      view.offset += 50;
+      view.next = !!res.next;
+      const scroll = ctx.scroller().scrollTop;
+      render();
+      ctx.scroller().scrollTop = scroll;
     } catch (e) {
       ctx.handleError(e);
     }
@@ -416,6 +488,8 @@ const p = view.preview || {};
         await ctx.play({ uris: tracks.map((x) => x.uri), offset: { position: index ?? 0 } });
       } else if (view.kind === "search") {
         await ctx.playSong(track);
+      } else if (track?.type === "episode") {
+        await ctx.play({ uris: [track.uri] });
       } else if (view.kind === "liked") {
         const user = await getMe();
         const start = shuffle ? Math.floor(Math.random() * Math.max(1, tracks.length)) : index ?? 0;
@@ -444,6 +518,7 @@ const p = view.preview || {};
   // ------------------------------------------------------------
 
   function push(view) {
+    ahead = [];
     stack.push(view);
     render();
   }
@@ -472,13 +547,19 @@ const p = view.preview || {};
       render();
     } else if (t.dataset.action === "reconnect") {
       ctx.reconnect();
+    } else if (t.dataset.action === "keep") {
+      const { id } = top();
+      if (ctx.links.get(id)?.kept) ctx.links.remove(id);
+      else await ctx.links.add(id);
+      ctx.toast(ctx.links.get(id) ? "Added to your library here" : "Removed");
+      render();
     } else if (t.dataset.action === "play") {
       playFrom(top(), null);
     } else if (t.dataset.action === "shuffle") {
       playFrom(top(), null, true);
     } else if (t.dataset.more) {
       t.disabled = true;
-      loadMore(t.dataset.more);
+      loadMore();
     }
   };
   list.addEventListener("click", onClick);
@@ -498,7 +579,14 @@ const p = view.preview || {};
     const q = input.value.trim();
     clearBtn.hidden = !input.value;
     clearTimeout(searchTimer);
+    const link = parseLink(q);
+    if (link) {
+      input.value = "";
+      clearBtn.hidden = true;
+      return openLink(link);
+    }
     searchTimer = setTimeout(() => {
+      ahead = [];
       if (q.length < 2) {
         if (stack[0]?.kind === "search") {
           stack = [];
@@ -524,5 +612,22 @@ const p = view.preview || {};
     input.focus();
   });
 
-  return { show, reset, open, openStats, openSettings, goHome, playEntity };
+  const chipBox = document.querySelector("#lib-chips");
+  chipBox.addEventListener("click", (e) => {
+    const next = e.target.closest("[data-chip]")?.dataset.chip;
+    if (!next) return;
+    chip = chip === next ? "" : next;
+    list.scrollTop = 0;
+    renderList();
+  });
+
+  return {
+    show, reset, open, openStats, openSettings, goHome, playEntity, openLink, forward,
+    back: () => stack.length && back(),
+    redraw: () => home && renderOverview(),
+    owned: () => home?.playlists && new Set(home.playlists.map((p) => p.id)),
+    setFind: (text) => ((find = text.trim()), renderList()),
+    getSort: () => sort,
+    setSort: (how) => ((sort = how), store.set("nk.libSort", how), renderList()),
+  };
 }

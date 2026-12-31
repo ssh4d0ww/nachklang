@@ -19,6 +19,7 @@ import { createThemePicker, gradient, rgb, savedTheme, themeColors, THEMES } fro
 import { glide, growPanel, setupTips, shrinkPanel } from "./ui.js";
 import { createEcho } from "./echo.js";
 import { createLooks } from "./looks.js";
+import { createLinks, parseLink } from "./links.js";
 import { createRadio, radioWanted, setRadioWanted } from "./radio.js";
 import { applyMotion, FLIP_MS, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
 
@@ -115,10 +116,22 @@ const library = createLibrary({
   reconnect: () => connect(),
   toast: (t) => toast(t),
   handleError: (e) => handleError(e),
-  overview: (data) => home.setLibrary(data),
+  overview: (data) => {
+    home.setLibrary(data);
+    learnLinks();
+  },
   scroller: () => scroller(),
   cardCover: (kind, id) => home.cardCover(kind, id),
-  viewChanged: (open) => showPage(open),
+  get links() {
+    return links;
+  },
+  recency: (uri) => lastUsed.get(uri) ?? Infinity,
+  heardFrom: (uri) => heardFrom.get(uri) || [],
+  viewChanged: (open, can) => {
+    $("#btn-back").disabled = !can.back;
+    $("#btn-forward").disabled = !can.forward;
+    showPage(open);
+  },
   renderStats: (view, paint) => stats.render(view, paint),
   statsRange: (range) => stats.setRange(range),
   settings: () => {
@@ -126,6 +139,16 @@ const library = createLibrary({
     return el.settings;
   },
 });
+
+// Spotify's own playlists (js/links.js)
+const links = createLinks({
+  changed: () => {
+    library.redraw();
+    home.setMixes(links.all());
+  },
+});
+let lastUsed = new Map(); // context uri -> place in the history, 0 is the newest
+let heardFrom = new Map(); // context uri -> songs heard from it
 
 const stats = createStats({
   api: () => api,
@@ -148,12 +171,13 @@ const home = createHome({
   open: (kind, id, source) => library.open(kind, id, source),
   playEntity: (kind, id, shuffle) => library.playEntity(kind, id, shuffle),
   playRecent: (uri, context) => playFromList(uri, context),
+  playList: (uris, position) => playBody({ uris, offset: { position } }).catch(handleError),
   togglePlay: () => togglePlay(),
   openPlayer: (from) => openPlayer(from),
 });
 
 const echo = createEcho($("#echo"), $("#hero-img"));
-const beat = createBeat({ button: $("#beat"), label: $("#beat-label"), clear: $("#beat-clear"), cover: el.cover, glow: $("#cover-glow") });
+const beat = createBeat({ button: $("#beat"), label: $("#beat-label"), clear: $("#beat-clear"), cover: el.cover, glow: $("#cover-glow"), chip: $("#dock-bpm") });
 const embedded = (() => {
   try {
     return window.self !== window.top;
@@ -322,13 +346,17 @@ function enterPlayer() {
   updateSpeaker();
   library.show(); // also fills the home screen
   if (wide.matches && tab !== "library") showTab(tab);
-  glide($(".side .segmented"), "side");
+  if (api.mixes) links.demo(api.mixes());
+  else links.load();
+  home.setMixes(links.all());
   loadRecent();
+  loadLoved();
   api
     .me()
     .then((me) => {
       if (!me?.display_name) return;
       el.menuTitle.textContent = me.display_name;
+      paintMe(me);
       home.setName(api.kind === "demo" ? "" : me.display_name);
     })
     .catch(() => {});
@@ -598,6 +626,7 @@ function setCover(url) {
 }
 
 let afterFlip = null;
+let laterList = null;
 
 // tempo for the heartbeat, loudness for the volume
 async function applyFacts() {
@@ -628,8 +657,11 @@ function onTrackChange() {
       loadNextUp();
       if ((wide.matches || openSheetEl === el.side) && tab !== "library") loadList();
     },
-    bdUrl && motionOn() ? FLIP_MS + 60 : 0
+    motionOn() ? FLIP_MS + 60 : 0
   );
+  // Spotify needs a moment until its queue belongs to the new song
+  clearTimeout(laterList);
+  laterList = setTimeout(() => (wide.matches || openSheetEl === el.side) && tab === "queue" && loadList(), 1500);
 }
 
 // ------------------------------------------------------------------
@@ -752,9 +784,9 @@ function swapBackdrop(image, needsBlur = false) {
 }
 
 // the two colors of everything that glows
-function setLights(a, b) {
+function setLights(a, b, ring) {
   cinema.setColors(a, b);
-  echo.setColors(a, b);
+  echo.setColors(a, b, ring);
   looks.setColors(a, b);
   document.documentElement.style.setProperty("--light-a", a.map(Math.round).join(" "));
   document.documentElement.style.setProperty("--light-b", b.map(Math.round).join(" "));
@@ -768,7 +800,9 @@ function applyTheme(name = savedTheme()) {
   const style = document.documentElement.style;
   const fixed = name !== "cover";
   document.documentElement.classList.toggle("has-theme", fixed);
+  document.documentElement.classList.toggle("has-backdrop", !!theme.backdrop);
   bdUrl = null;
+  for (const name of ["--text", "--text-2", "--text-3"]) style.removeProperty(name);
   if (!fixed) {
     style.removeProperty("--bottom");
     setBackdrop(coverUrl);
@@ -779,7 +813,8 @@ function applyTheme(name = savedTheme()) {
   style.setProperty("--tint", rgb(t.a).map((v, i) => Math.round(v * 0.3 + rgb(t.ground)[i] * 0.7)).join(" "));
   style.setProperty("--vivid", vivid(rgb(t.a)).join(" "));
   style.setProperty("--bottom", rgb(t.ground).map((v) => Math.round(v * 0.55)).join(" "));
-  setLights(rgb(t.a), rgb(t.b));
+  for (const [name, value] of Object.entries(t.vars || {})) style.setProperty(name, value);
+  setLights(rgb(t.a), rgb(t.b), t.ring?.map(rgb));
 }
 
 function setBackdrop(url) {
@@ -1380,7 +1415,48 @@ function paintMotion() {
   el.motion.setAttribute("aria-checked", String(motionOn()));
 }
 
+// your own picture, or the first letter of your name, opens the menu
+function paintMe({ display_name: name, images }) {
+  const box = $("#me");
+  const url = images?.length ? images[images.length - 1].url : "";
+  box.replaceChildren(url ? Object.assign(new Image(), { src: url, alt: "" }) : name[0].toUpperCase());
+}
+
+async function loadLoved() {
+  const from = api;
+  const r = await api.top("tracks", "short_term").catch(() => null);
+  if (api === from) home.setLoved((r?.items || []).filter(Boolean));
+}
+
+// One song that fits you, then similar ones follow (js/radio.js)
+let surprising = false;
+
+async function surprise(button) {
+  if (surprising) return;
+  surprising = true;
+  button.classList.add("is-busy");
+  try {
+    const found = await radio.surprise();
+    if (!found) return toast("Listen to a few songs first, then I can surprise you.");
+    toast(found.isNew ? `New for you: ${found.track.name}` : `One of your favorites: ${found.track.name}`, 3200);
+    rings(button);
+    await playSong(found.track);
+  } catch (e) {
+    handleError(e);
+  } finally {
+    surprising = false;
+    button.classList.remove("is-busy");
+  }
+}
+
 let recentAt = 0;
+let history = [];
+
+// playlists in the history that are not in the library: known once both are here
+function learnLinks() {
+  const own = api?.kind === "spotify" && library.owned();
+  if (own && history.length) links.learn(history, own);
+}
 
 // "Recently played" on the home screen, at most once a minute
 async function loadRecent() {
@@ -1391,7 +1467,19 @@ async function loadRecent() {
     const r = await api.recent();
     if (api !== from) return;
     home.setRecent(r?.items || []);
-    for (const i of r?.items || []) if (i.track) recentTracks.set(i.track.uri, i.track);
+    lastUsed = new Map();
+    heardFrom = new Map();
+    for (const { track, context } of r?.items || []) {
+      if (!track) continue;
+      recentTracks.set(track.uri, track);
+      if (!context?.uri) continue;
+      if (!lastUsed.has(context.uri)) lastUsed.set(context.uri, lastUsed.size);
+      const songs = heardFrom.get(context.uri) || [];
+      if (!songs.some((t) => t.uri === track.uri)) heardFrom.set(context.uri, [...songs, track]);
+    }
+    library.redraw();
+    history = r?.items || [];
+    learnLinks();
     if (!trail.length) {
       trail = (r?.items || []).filter((i) => i.track && i.track.id !== state?.id).slice(0, 12).reverse().map((i) => ({ id: i.track.id, item: i.track, uri: i.track.uri, context: i.context?.uri || null }));
       showAround();
@@ -1407,19 +1495,114 @@ async function loadRecent() {
 // Sheets, toast, errors
 // ------------------------------------------------------------------
 
-// Tabs in the side panel: Library, Up next, History
+// The lower half of the side panel: Library, Up next or Recents
+const TABS = { library: "Library", queue: "Up next", recent: "Recents" };
+
 function showTab(name) {
   tab = name;
-  for (const b of document.querySelectorAll(".side .segmented button")) {
-    const on = b.dataset.tab === name;
-    b.classList.toggle("is-active", on);
-    b.setAttribute("aria-selected", String(on));
-  }
-  glide($(".side .segmented"), "side");
+  for (const b of el.side.querySelectorAll(".side-nav [data-tab]")) b.setAttribute("aria-current", String(b.dataset.tab === name));
+  $("#dock-queue").setAttribute("aria-pressed", String(name === "queue"));
+  $("#side-title").textContent = TABS[name];
+  el.side.dataset.tab = name;
   el.paneLib.hidden = name !== "library";
   el.paneLists.hidden = name === "library";
   if (name === "library") library.show();
   else loadList();
+}
+
+// a second click brings the library back
+const toggleTab = (name) => showTab(tab === name && wide.matches ? "library" : name);
+
+function bindSide() {
+  for (const b of el.side.querySelectorAll("[data-tab]")) b.addEventListener("click", () => toggleTab(b.dataset.tab));
+  const go = {
+    search: () => {
+      closeSheet();
+      showPlayer(false);
+      $("#search").focus();
+    },
+    liked: (b) => {
+      closeSheet();
+      showPlayer(false);
+      library.open("liked", "", b, true);
+    },
+    theme: (b) => openSheet($("#sheet-theme"), b),
+  };
+  for (const b of el.side.querySelectorAll("[data-nav]")) b.addEventListener("click", () => go[b.dataset.nav](b));
+  $("#side-settings").addEventListener("click", () => {
+    closeSheet();
+    showPlayer(false);
+    library.openSettings();
+  });
+
+  const box = $("#lib-search");
+  const query = $("#lib-query");
+  const finding = (on) => {
+    box.hidden = !on;
+    $("#lib-find").setAttribute("aria-expanded", String(on));
+    if (on) return query.focus();
+    query.value = "";
+    library.setFind("");
+  };
+  $("#lib-find").addEventListener("click", () => finding(box.hidden));
+  query.addEventListener("input", () => library.setFind(query.value));
+  query.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    finding(false);
+  });
+
+  const sorts = $("#sheet-sort");
+  const paintSort = () => sorts.querySelectorAll("[data-sort]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sort === library.getSort())));
+  $("#lib-sort").addEventListener("click", (e) => {
+    paintSort();
+    openSheet(sorts, e.currentTarget);
+  });
+  sorts.addEventListener("click", (e) => {
+    const how = e.target.closest("[data-sort]")?.dataset.sort;
+    if (!how) return;
+    library.setSort(how);
+    paintSort();
+    closeSheet();
+  });
+
+  $("#lib-add").addEventListener("click", (e) => {
+    openSheet($("#sheet-add"), e.currentTarget);
+    setTimeout(() => $("#add-link").focus({ preventScroll: true }), 80);
+  });
+  $("#add-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const link = parseLink($("#add-link").value);
+    if (!link) return toast("That is not a Spotify link.");
+    $("#add-link").value = "";
+    closeSheet();
+    if (link.kind === "playlist") {
+      await links.add(link.id);
+      toast("Added to your library here");
+    }
+    library.openLink(link);
+  });
+
+  // drag the edge to make the sidebar wider
+  const edge = $("#side-resize");
+  const layout = el.side.parentElement;
+  const setWidth = (w) => layout.style.setProperty("--side", `${Math.round(Math.min(460, Math.max(236, w)))}px`);
+  const saved = Number(store.get("nk.sideWidth"));
+  if (saved) setWidth(saved);
+  edge.addEventListener("pointerdown", (e) => {
+    edge.setPointerCapture(e.pointerId);
+    const left = el.side.getBoundingClientRect().left;
+    const move = (m) => setWidth(Math.min(m.clientX - left, window.innerWidth * 0.42));
+    edge.addEventListener("pointermove", move);
+    edge.addEventListener("lostpointercapture", () => {
+      edge.removeEventListener("pointermove", move);
+      store.set("nk.sideWidth", String(el.side.offsetWidth));
+    }, { once: true });
+  });
+  edge.addEventListener("dblclick", () => {
+    layout.style.removeProperty("--side");
+    store.remove("nk.sideWidth");
+  });
 }
 
 // Large screens: the panel grows out of the button (js/ui.js).
@@ -1572,10 +1755,23 @@ function bindEvents() {
   });
   setInterval(keepGoing, 1000);
   for (const id of ["#btn-cinema", "#dock-cinema"]) $(id).addEventListener("click", () => cinema.show());
-  $("#btn-stats").addEventListener("click", () => {
-    showPlayer(false);
-    library.openStats();
+  const lucky = $("#hero-surprise");
+  lucky.addEventListener("click", () => surprise(lucky));
+  $("#btn-back").addEventListener("click", () => library.back());
+  $("#btn-forward").addEventListener("click", () => library.forward());
+  // the two extra buttons of many mice
+  document.addEventListener("mouseup", (e) => {
+    if (e.button === 3) library.back();
+    if (e.button === 4) library.forward();
   });
+  $("#dock-queue").addEventListener("click", () => {
+    if (document.documentElement.classList.contains("side-off")) {
+      toggleSide(false);
+      if (tab === "queue") return;
+    }
+    toggleTab("queue");
+  });
+  bindSide();
   el.shuffle.addEventListener("click", toggleShuffle);
   el.repeat.addEventListener("click", cycleRepeat);
   el.like.addEventListener("click", toggleLike);
@@ -1605,7 +1801,6 @@ function bindEvents() {
   const themes = $("#sheet-theme");
   const menuBtn = $("#btn-menu");
   menuBtn.addEventListener("click", () => openSheet(el.menu, menuBtn));
-  $("#btn-palette").addEventListener("click", (e) => openSheet(themes, e.currentTarget));
   $("#btn-theme").addEventListener("click", () => openSheet(themes, el.themeSwatch));
   for (const [id, run] of [
     ["#menu-stats", () => library.openStats()],
@@ -1632,6 +1827,9 @@ function bindEvents() {
     new MutationObserver(sync).observe(from, { attributes: true, attributeFilter: ["aria-pressed", "class"] });
     sync();
   }
+  const heart = $("#hero-like");
+  new MutationObserver(() => heart.setAttribute("aria-pressed", el.like.getAttribute("aria-pressed"))).observe(el.like, { attributes: true, attributeFilter: ["aria-pressed"] });
+  heart.addEventListener("click", toggleLike);
   $("#dock-like").addEventListener("click", toggleLike);
   $("#dock-shuffle").addEventListener("click", toggleShuffle);
   $("#dock-repeat").addEventListener("click", cycleRepeat);
@@ -1688,11 +1886,8 @@ function bindEvents() {
 
   el.scrim.addEventListener("click", closeSheet);
   for (const btn of document.querySelectorAll("[data-close]")) btn.addEventListener("click", closeSheet);
-  for (const sheet of [el.side, el.devices, el.menu, themes, $("#sheet-looks")]) bindSheetSwipe(sheet);
+  for (const sheet of [el.side, el.devices, el.menu, themes, $("#sheet-looks"), $("#sheet-sort"), $("#sheet-add")]) bindSheetSwipe(sheet);
 
-  for (const btn of document.querySelectorAll(".side .segmented button")) {
-    btn.addEventListener("click", () => showTab(btn.dataset.tab));
-  }
   el.list.addEventListener("click", (e) => {
     const row = e.target.closest("button[data-recent]");
     if (row) playFromList(row.dataset.uri);

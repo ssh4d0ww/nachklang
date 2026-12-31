@@ -15,47 +15,53 @@ float wander(float x) {
 float ridge(float x, float n) {
   // two waves passing each other: the mountains change while they move
   float way = mod(n, 2.0) < 1.0 ? 1.0 : -1.0;
-  float broad = wander(x * 1.7 + n * 17.3 + time * 0.07 * way);
-  float fine = wander(x * 4.3 - n * 11.9 - time * 0.16 * way);
+  float broad = wander(x * 2.9 + n * 17.3 + time * 0.09 * way);
+  float fine = wander(x * 7.3 - n * 11.9 - time * 0.2 * way);
   // mostly flat land, now and then a mountain
-  return 0.55 * broad * broad * broad * (0.5 + 0.8 * fine) + 0.04 * fine;
+  float peak = broad * broad;
+  return 0.46 * peak * peak * (0.4 + 0.9 * fine) + 0.016 * fine;
 }
 vec3 color(vec2 p) {
-  const float N = 17.0;
+  // seen from further away where the picture is higher than the card at home
+  float far = mix(1.55, 1.0, smoothstep(1.7, 2.6, size.x / size.y));
+  float N = floor(23.0 * far);
   float glow = exp(-dot(p * vec2(0.8, 1.2), p * vec2(0.8, 1.2)) * 2.6);
   vec3 sky = mix(c2 * 0.05, c1 * 0.2, clamp(p.y + 0.55, 0.0, 1.0)) * 0.7 + c1 * glow * 0.1;
-  vec3 col = sky;
-  float walk = time * 0.07, part = fract(walk), step0 = floor(walk);
-  float px = 1.2 / size.y;
+  vec3 col = vec3(0.0);
+  float walk = time * 0.11, part = fract(walk), step0 = floor(walk);
+  float px = 0.85 / size.y;
+  // the highest mountains stand in the middle
+  float tall = (0.42 + 0.85 * exp(-p.x * p.x * 1.1)) / far;
   vec3 light = vec3(0.0);
   float open = 1.0;
-  for (float i = 0.0; i < N; i++) {
+  for (float i = 0.0; i < 36.0; i++) {
+    if (i >= N) break;
     float k = (i + 1.0 - part) / N; // 0 at the front, 1 at the back
     float n = i + step0;
-    float ground = -0.6 + 1.02 * pow(k, 0.86);
-    float rise = (0.62 + 0.5 * beat * (0.55 + 0.45 * sin(n * 2.4))) * (1.12 - 0.35 * k);
-    if (p.y > ground + rise * 0.76 + 0.2) continue; // no mountain gets that high
-    float x = p.x * (0.82 + 0.5 * k);
+    float ground = -0.56 + 0.86 * pow(k, 0.9);
+    float rise = tall * (0.72 + 0.5 * beat * (0.55 + 0.45 * sin(n * 2.4)));
+    if (p.y > ground + rise * 0.6 + 0.1) continue; // no mountain gets that high
+    float x = p.x * far * (0.9 + 0.35 * k);
     float y = ground + ridge(x, n) * rise;
+    float edge = smoothstep(0.0, 0.1, k) * smoothstep(1.0, 0.8, k);
+    vec3 tone = mix(c2 * c2, c1, clamp(k * 1.3, 0.0, 1.0));
     float high = abs(p.y - y);
-    float edge = smoothstep(0.0, 0.1, k) * smoothstep(1.0, 0.86, k);
-    vec3 tone = mix(c2, c1, clamp(k * 1.15, 0.0, 1.0));
-    if (high < 0.2) {
+    if (high < 0.1) {
       // only near the line: the real distance, so that steep parts stay thin
-      float slope = (ridge(x + 0.006, n) * rise + ground - y) / 0.006;
+      float slope = (ridge(x + 0.004, n) * rise + ground - y) / 0.004;
       float d = high / sqrt(1.0 + slope * slope);
-      float shine = 0.0018 / (d + 0.006) * (0.4 + 0.5 * beat) * smoothstep(0.2, 0.08, high);
-      light += open * tone * edge * (smoothstep(px * 1.7, px * 0.4, d) * 0.85 + shine);
+      float shine = 0.0009 / (d + 0.004) * (0.35 + 0.65 * beat) * smoothstep(0.1, 0.03, high);
+      light += open * tone * edge * (smoothstep(px * 1.7, px * 0.3, d) * 0.62 + shine);
     }
     if (p.y < y) {
       // the slope itself: dark at the foot, a little light at the top
-      float deep = exp((p.y - y) * 9.0);
-      col = mix(sky * 0.35, tone * 0.16, deep * 0.75) * edge + sky * (1.0 - edge);
-      open = 1.0 - edge;
+      float deep = exp((p.y - y) * 14.0);
+      col += open * edge * mix(sky * 0.4, tone * 0.15, deep * 0.7);
+      open *= 1.0 - edge;
       if (open < 0.02) break;
     }
   }
-  return col + light;
+  return col + open * sky + light;
 }`,
   },
 

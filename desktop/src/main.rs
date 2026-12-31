@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod facts;
+mod links;
 mod login;
 
 use tauri::{
@@ -75,7 +76,7 @@ fn main() {
                 .build(),
         )
         .manage(login::Login::default())
-        .invoke_handler(tauri::generate_handler![facts::track_facts, login::login_listen, login::login_wait, facts::similar_songs])
+        .invoke_handler(tauri::generate_handler![facts::track_facts, login::login_listen, login::login_wait, facts::similar_songs, links::link_card])
         .setup(|app| {
             tray(app)?;
             Ok(())

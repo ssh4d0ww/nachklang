@@ -63,39 +63,53 @@
     <section id="player" class="screen" hidden>
       <div class="layout">
         <!-- Library, queue, history: the sidebar on large screens, a sheet on phones -->
-        <aside class="side sheet" id="side" aria-label="Library and queue">
+        <aside class="side sheet" id="side" data-tab="library" aria-label="Library and queue">
           <div class="sheet-grip"></div>
           <div class="side-brand"><i data-icon="logo"></i><span>Nachklang</span></div>
+          <nav class="side-nav" aria-label="Main">
+            <button class="nav-row" data-nav="search"><i data-icon="search"></i><span>Search</span></button>
+            <button class="nav-row" data-nav="liked"><i data-icon="heartFilled"></i><span>Liked Songs</span></button>
+            <button class="nav-row" data-tab="recent"><i data-icon="recent"></i><span>Recents</span></button>
+            <button class="nav-row" data-tab="queue"><i data-icon="queue"></i><span>Up next</span></button>
+            <button class="nav-row" data-nav="theme"><i data-icon="palette"></i><span>Themes</span></button>
+          </nav>
           <div class="side-head">
-            <div class="segmented" role="tablist">
-              <button role="tab" data-tab="library" class="is-active" aria-selected="true">Library</button>
-              <button role="tab" data-tab="queue" aria-selected="false">Up next</button>
-              <button role="tab" data-tab="recent" aria-selected="false">History</button>
+            <button class="side-title" data-tab="library"><i data-icon="library"></i><span id="side-title">Library</span></button>
+            <div class="side-tools">
+              <button class="icon-btn" id="lib-find" aria-label="Search your library" aria-expanded="false"><i data-icon="search"></i></button>
+              <button class="icon-btn" id="lib-sort" aria-label="Sort"><i data-icon="sort"></i></button>
+              <button class="icon-btn" id="lib-add" aria-label="Add a Spotify link"><i data-icon="plus"></i></button>
+              <button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button>
             </div>
-            <button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button>
           </div>
           <div class="pane" id="pane-lists" hidden>
             <ul class="track-list" id="list"></ul>
           </div>
           <div class="pane pane-lib" id="pane-lib">
+            <label class="search lib-search" id="lib-search" hidden><i data-icon="search"></i><input id="lib-query" type="search" placeholder="Search your library" autocomplete="off" spellcheck="false" aria-label="Search your library"></label>
+            <div class="lib-chips" id="lib-chips" role="group" aria-label="Show only"></div>
             <div class="lib" id="lib"></div>
           </div>
+          <button class="nav-row side-foot" id="side-settings"><i data-icon="gear"></i><span>Settings</span></button>
+          <div class="side-resize" id="side-resize" aria-hidden="true"></div>
         </aside>
 
         <div class="main" id="main">
           <header class="mainbar">
             <button class="icon-btn" id="btn-side" aria-label="Sidebar" data-keys="Ctrl B"><i data-icon="sidebar"></i></button>
+            <div class="nav-pair">
+              <button class="icon-btn" id="btn-back" aria-label="Back" disabled><i data-icon="back"></i></button>
+              <button class="icon-btn" id="btn-forward" aria-label="Forward" disabled><i data-icon="chevron"></i></button>
+            </div>
             <button class="icon-btn is-here" id="btn-home" aria-label="Home"><i data-icon="home"></i></button>
             <label class="search">
               <i data-icon="search"></i>
-              <input id="search" type="search" placeholder="Search songs, artists, playlists" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search">
+              <input id="search" type="search" placeholder="Search songs, artists or paste a link" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search">
               <button type="button" class="search-clear" id="search-clear" aria-label="Clear search" hidden><i data-icon="close"></i></button>
             </label>
             <span class="demo-badge" id="demo-badge" hidden>Demo</span>
-            <button class="icon-btn" id="btn-stats" aria-label="Your listening"><i data-icon="stats"></i></button>
-            <button class="icon-btn" id="btn-palette" aria-label="Theme"><i data-icon="palette"></i></button>
             <button class="icon-btn" id="btn-library" aria-label="Library"><i data-icon="library"></i></button>
-            <button class="icon-btn" id="btn-menu" aria-label="Menu"><i data-icon="more"></i></button>
+            <button class="icon-btn" id="btn-menu" aria-label="Menu"><span id="me"><i data-icon="more"></i></span></button>
           </header>
 
           <div class="home" id="home">
@@ -108,7 +122,8 @@
                 <p class="hero-artist" id="hero-artist"></p>
                 <div class="hero-actions">
                   <button class="hero-play" id="hero-play">Play</button>
-                  <button class="hero-btn" id="hero-shuffle"><i data-icon="shuffle"></i><span>Shuffle likes</span></button>
+                  <button class="hero-btn" id="hero-surprise"><i data-icon="dice"></i><span>Surprise me</span></button>
+                  <button class="hero-btn hero-like like" id="hero-like" aria-label="Add to Liked Songs" aria-pressed="false"><span class="like-off"><i data-icon="heart"></i></span><span class="like-on"><i data-icon="heartFilled"></i></span></button>
                   <button class="hero-btn hero-round" id="hero-look" aria-label="Change the look"><i data-icon="sparkle"></i></button>
                 </div>
               </div>
@@ -120,9 +135,37 @@
             <button class="week-strip" id="week-strip" aria-label="Your listening" hidden></button>
             <div class="segmented lib-filter" id="lib-filter" role="group" aria-label="Show" hidden></div>
             <section class="cards" id="cards" aria-label="Your library"></section>
-            <section id="recent-section" hidden>
-              <h2 class="section-title">Recently played</h2>
-              <div class="shelf" id="shelf"></div>
+            <section class="shelf-box" id="mixes-section" hidden>
+              <header class="shelf-head">
+                <h2 class="section-title" id="mixes-title">Made for you</h2>
+                <button class="icon-btn" data-slide="-1" aria-label="Back"><i data-icon="back"></i></button>
+                <button class="icon-btn" data-slide="1" aria-label="More"><i data-icon="chevron"></i></button>
+              </header>
+              <div class="shelf" id="mixes"></div>
+            </section>
+            <section class="shelf-box" id="recent-section" hidden>
+              <header class="shelf-head">
+                <h2 class="section-title" id="recent-title">Recently played</h2>
+                <button class="icon-btn" data-slide="-1" aria-label="Back"><i data-icon="back"></i></button>
+                <button class="icon-btn" data-slide="1" aria-label="More"><i data-icon="chevron"></i></button>
+              </header>
+              <div class="shelf" id="recent"></div>
+            </section>
+            <section class="shelf-box" id="loved-section" hidden>
+              <header class="shelf-head">
+                <h2 class="section-title" id="loved-title">On repeat</h2>
+                <button class="icon-btn" data-slide="-1" aria-label="Back"><i data-icon="back"></i></button>
+                <button class="icon-btn" data-slide="1" aria-label="More"><i data-icon="chevron"></i></button>
+              </header>
+              <div class="shelf" id="loved"></div>
+            </section>
+            <section class="shelf-box" id="stars-section" hidden>
+              <header class="shelf-head">
+                <h2 class="section-title" id="stars-title">Your artists</h2>
+                <button class="icon-btn" data-slide="-1" aria-label="Back"><i data-icon="back"></i></button>
+                <button class="icon-btn" data-slide="1" aria-label="More"><i data-icon="chevron"></i></button>
+              </header>
+              <div class="shelf" id="stars"></div>
             </section>
           </div>
 
@@ -198,7 +241,7 @@
           <div class="dock-left">
           <button class="dock-track" id="dock-open" aria-label="Open player">
             <span class="dock-cover"><img id="dock-img" alt=""></span>
-            <span class="row-text"><span class="row-title" id="dock-title">Nothing playing</span><span class="row-sub" id="dock-artist"></span></span>
+            <span class="row-text"><span class="row-title" id="dock-title">Nothing playing</span><span class="dock-line"><span class="dock-bpm" id="dock-bpm"></span><span class="row-sub" id="dock-artist"></span></span></span>
           </button>
           <button class="icon-btn like" id="dock-like" aria-label="Add to Liked Songs" aria-pressed="false"><span class="like-off"><i data-icon="heart"></i></span><span class="like-on"><i data-icon="heartFilled"></i></span></button>
           </div>
@@ -222,6 +265,7 @@
             </div>
           </div>
           <div class="dock-right">
+            <button class="icon-btn" id="dock-queue" aria-label="Up next"><i data-icon="queue"></i></button>
             <button class="icon-btn" id="dock-cinema" aria-label="Cinema mode" data-keys="C"><i data-icon="cinema"></i></button>
             <button class="icon-btn" id="dock-device" aria-label="Choose device"><i data-icon="device"></i></button>
             <div class="dock-volume" id="dock-volume-row" hidden>
@@ -271,6 +315,26 @@
     </div>
     <ul class="device-list" id="device-list"></ul>
     <p class="fine sheet-note">Device missing? Spotify is probably asleep there. <a class="link-btn" href="spotify:">Open Spotify</a> and it will show up here.</p>
+  </section>
+
+  <section class="sheet panel" id="sheet-sort" aria-label="Sort your library">
+    <div class="sheet-grip"></div>
+    <div class="side-head"><h3>Sort by</h3><button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button></div>
+    <div class="menu-rows">
+      <button class="menu-row" data-sort="recent"><i data-icon="recent"></i><span>Recents</span></button>
+      <button class="menu-row" data-sort="name"><i data-icon="sort"></i><span>Name</span></button>
+      <button class="menu-row" data-sort="by"><i data-icon="library"></i><span>Creator</span></button>
+    </div>
+  </section>
+
+  <section class="sheet panel" id="sheet-add" aria-label="Add a Spotify link">
+    <div class="sheet-grip"></div>
+    <div class="side-head"><h3>Add to your library</h3><button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button></div>
+    <form id="add-form">
+      <label class="search"><i data-icon="link"></i><input id="add-link" type="text" placeholder="Paste a playlist link" autocomplete="off" spellcheck="false" aria-label="Spotify link"></label>
+      <button class="btn-pill primary" type="submit">Add</button>
+    </form>
+    <p class="fine sheet-note">In Spotify: open the playlist, then Share and “Copy link”. That also works for Daily Mix, Discover Weekly and every other playlist Spotify makes for you.</p>
   </section>
 
   <section class="sheet panel" id="sheet-menu" aria-label="Menu">

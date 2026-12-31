@@ -52,6 +52,7 @@ const ask = (cmd, args) => page.evaluate(([c, a]) => window.__TAURI__.core.invok
 console.log("facts:", JSON.stringify(await ask("track_facts", { ids: songs.map((s) => s[0]) })));
 for (const [id, title] of songs) console.log("similar:", title, (await ask("similar_songs", { seeds: [id] })).length);
 console.log("similar, five seeds:", (await ask("similar_songs", { seeds: songs.slice(1).map((s) => s[0]) })).length);
+for (const id of ["37i9dQZF1DXcBWIGoYBM5M", "37i9dQZF1EYkqdzj48dyYq", "0000000000000000000000"]) console.log("link:", id, JSON.stringify(await ask("link_card", { kind: "playlist", id })));
 const widevine = await page.evaluate(() =>
   navigator
     .requestMediaKeySystemAccess("com.widevine.alpha", [{ initDataTypes: ["cenc"], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"', robustness: "SW_SECURE_CRYPTO" }] }])
@@ -80,7 +81,7 @@ await page.waitForTimeout(4000);
 await page.screenshot({ path: `${out}/cinema.png` });
 console.log("cinema:", await page.isVisible("#cinema"), await page.getAttribute("#cinema", "data-scene"));
 await page.keyboard.press("Escape");
-await page.click("#btn-stats");
+await page.click("#week-strip");
 await page.waitForTimeout(1500);
 console.log("stats:", await page.locator(".st-songs li").count(), "songs");
 console.log("page errors:", errors);

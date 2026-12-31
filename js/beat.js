@@ -45,7 +45,7 @@ export function fitBeat(taps) {
   return { bpm, offset: mod(my - mx * period, period) };
 }
 
-export function createBeat({ button, label, clear, cover, glow }) {
+export function createBeat({ button, label, clear, cover, glow, chip }) {
   let beats = load();
   let id = null;
   let clock = 0; // own, smooth copy of the track position
@@ -80,6 +80,7 @@ export function createBeat({ button, label, clear, cover, glow }) {
     else if (!b) label.textContent = "Free heartbeat · tap along to match it";
     else label.textContent = `${approx && !own ? "about " : ""}${Math.round(b.bpm)} BPM${own ? "" : " · tap once on the beat"}`;
     clear.hidden = !own;
+    chip.textContent = b ? `${approx && !own ? "~" : ""}${Math.round(b.bpm)} BPM` : "";
   }
 
   function setTrack(next) {

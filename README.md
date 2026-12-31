@@ -22,7 +22,8 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 
 ## Features
 
-- **Home:** a greeting for the time of day with the current track, library cards in the colors of their own covers, and recently played tracks
+- **Home:** a greeting with the current track in front of the chosen look, your week and days in a row, library cards in the colors of their own covers, playlists made for you, recently played tracks, what is on repeat and your artists. It grows with the window
+- **Surprise me:** one song that fits you, sometimes a favorite, more often something new, and then more like it
 - **Player bar:** always at hand; click the track to open the full player
 - **Player:** large cover, play/pause, previous/next, seek by dragging, shuffle, repeat (off / all / one), volume
 - **Motion:** covers fly between cards, playlists and the player, titles come into focus letter by letter, buttons spring back. Follows the system setting for reduced motion, with its own switch in the menu
@@ -31,11 +32,12 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 - **One design language:** glass panels that grow out of their button, a thumb that glides between tabs, colors from the music, and echo rings that travel on the beat
 - **Looks:** 16 living backgrounds for the player and the cinema mode, drawn on the graphics card and with live previews, plus six cinema layouts
 - **Keeps going:** when nothing else is up next, similar songs follow (ReccoBeats, more by the same artists; can be switched off)
-- **Themes:** colors from the cover, eight gradients or two colors of your own
+- **Themes:** colors from the cover, nine gradients or two colors of your own. “Ultraviolet” uses the colors of the Overglow theme of the same name by Vizek
 - **Heartbeat:** the cover pulses with the tempo. The desktop app looks the tempo up (ReccoBeats gets the track id, can be switched off) and calculates it for slowed and sped-up versions from the original. One tap puts it exactly on the beat; without a known tempo the heart beats freely until you tap along
 - **Swipe:** swipe the cover left for the next track, right for the previous one
 - **Pause and resume:** after pausing, the last track stays on screen and resumes at the same position, even when Spotify has gone idle
-- **Library:** browse and play Liked Songs, your playlists and saved albums, including shuffle
+- **Library:** Liked Songs, playlists, albums, artists and podcasts with filters, search and sorting in a sidebar as wide as you like
+- **Made by Spotify:** the API hides Daily Mix, Discover Weekly and the like. Nachklang finds the ones you played in your history, or you paste their link; name and cover come from Spotify's link preview. They can be played, their contents stay hidden
 - **Search:** songs, artists, albums and playlists; artist pages with albums and singles
 - **Queue:** see what's up next and add tracks (+), plus a history of recently played tracks
 - **Devices:** move playback between phone, computer and speakers (Spotify Connect)
@@ -112,6 +114,7 @@ js/stats.js           listening stats and the local listening log
 js/play.js            tilting covers, light that follows the mouse, rings and hearts
 js/themes.js          color themes
 js/titles.js          comparing song titles
+js/links.js           Spotify links and playlists made by Spotify
 js/looks.js           the look behind the player, window to pick looks and layouts
 js/shaders.js         more scenes for js/scenes.js
 js/radio.js           finds similar songs

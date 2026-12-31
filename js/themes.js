@@ -1,10 +1,22 @@
 // Color themes. "cover" follows the current song, all others are fixed
-// gradients. a and b are the two bright colors, ground is the dark base.
+// gradients. a and b are the two bright colors, ground is the dark base. A theme
+// can also bring its own backdrop, writing colors and colors for the echo ring.
 import { store } from "./store.js";
 
+const DEFAULT = "ultraviolet";
 const KEY = "nk.theme"; // name, or "custom:#rrggbb,#rrggbb"
 
 export const THEMES = {
+  // colors after the theme "Ultraviolet" by Vizek, made for the player Overglow
+  ultraviolet: {
+    label: "Ultraviolet",
+    a: "#a988ff",
+    b: "#e08cff",
+    ground: "#0a051a",
+    backdrop: "radial-gradient(75% 65% at 62% 0%, rgb(91 31 255 / 0.26), transparent 72%), radial-gradient(60% 50% at 0% 30%, rgb(91 31 255 / 0.12), transparent 75%), linear-gradient(#180d33, #0a051a)",
+    vars: { "--vivid": "169 136 255", "--tint": "40 24 84", "--bottom": "10 5 26", "--text": "#f2edff", "--text-2": "#ab9fd2", "--text-3": "#8579aa" },
+    ring: ["#a988ff", "#ff9bd8", "#8ee6ff"],
+  },
   cover: { label: "From the cover" },
   midnight: { label: "Midnight drive", a: "#8b7bff", b: "#ff5fa8", ground: "#130f2c" },
   polar: { label: "Polar night", a: "#5ff0c0", b: "#6d8bff", ground: "#081c2a" },
@@ -22,8 +34,14 @@ const hex = (c) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0"))
 const VALID = /^custom:(#[0-9a-f]{6}),(#[0-9a-f]{6})$/i;
 
 export function savedTheme() {
-  const name = store.get(KEY) || "cover";
-  return THEMES[name] || VALID.test(name) ? name : "cover";
+  const name = store.get(KEY) || DEFAULT;
+  return THEMES[name] || VALID.test(name) ? name : DEFAULT;
+}
+
+// version 0.7 arrives in its new color; after that every choice stays
+if (store.get("nk.themeFrom") !== "0.7") {
+  store.set("nk.themeFrom", "0.7");
+  store.remove(KEY);
 }
 
 export const saveTheme = (name) => store.set(KEY, name);
@@ -38,7 +56,8 @@ export function themeColors(name) {
   return THEMES[name];
 }
 
-export function gradient({ a, b, ground }) {
+export function gradient({ a, b, ground, backdrop }) {
+  if (backdrop) return backdrop;
   if (ground === "#000000") return "linear-gradient(#000, #000)";
   const c = (h, alpha) => `rgb(${rgb(h).join(" ")} / ${alpha})`;
   return `radial-gradient(75% 90% at 12% 0%, ${c(a, 0.75)}, transparent 70%), radial-gradient(70% 85% at 95% 18%, ${c(b, 0.7)}, transparent 68%), radial-gradient(90% 70% at 55% 110%, ${c(a, 0.35)}, transparent 70%), linear-gradient(${ground}, ${ground})`;
