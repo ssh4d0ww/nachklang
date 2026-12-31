@@ -29,6 +29,8 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 - **Cinema mode:** just the music in front of a living scene in the colors of the cover: a neon street in the rain, northern lights or a flight through the stars
 - **Your listening:** time per day, your loudest hour, top songs and artists
 - **One design language:** glass panels that grow out of their button, a thumb that glides between tabs, colors from the music, and echo rings that travel on the beat
+- **Looks:** 15 living backgrounds for the player and the cinema mode, drawn on the graphics card and with live previews, plus six cinema layouts
+- **Keeps going:** when nothing else is up next, similar songs follow (ReccoBeats, Deezer or more by the same artists; can be switched off)
 - **Themes:** colors from the cover, eight gradients or two colors of your own
 - **Heartbeat:** the cover pulses with the tempo. The desktop app looks the tempo up (ReccoBeats and Deezer get the track id, title and artist, can be switched off), one tap puts it on the beat. Everywhere else you tap along once
 - **Swipe:** swipe the cover left for the next track, right for the previous one
@@ -109,6 +111,9 @@ js/scenes.js          its backgrounds (WebGL shaders)
 js/stats.js           listening stats and the local listening log
 js/play.js            tilting covers, light that follows the mouse, rings and hearts
 js/themes.js          color themes
+js/looks.js           the look behind the player, window to pick looks and layouts
+js/shaders.js         more scenes for js/scenes.js
+js/radio.js           finds similar songs
 js/ui.js              panels, gliding tabs, tooltips
 js/echo.js            the rings around the cover on the home screen
 css/design.css        the design language: material, color, motion

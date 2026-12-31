@@ -1,43 +1,69 @@
-// Cinema mode: only the music and a living scene. The covers sit on a small
-// carousel; the controls disappear when the mouse rests.
+// Cinema mode: only the music and a living scene. The layouts arrange covers
+// and titles in different ways; the controls disappear when the mouse rests.
 import { SCENES, createScenes } from "./scenes.js";
 import { motionOn, setTitle } from "./motion.js";
 import { store } from "./store.js";
-import { glide } from "./ui.js";
 
 const KEY = "nk.scene";
+const LAYOUT_KEY = "nk.layout";
+const LAYOUTS = ["covers", "corner", "magazine", "record", "clock", "poster"];
 const IDLE_MS = 3200;
+const REACH = 4; // covers on each side
 const $ = (sel) => document.querySelector(sel);
+
+// place, size and visibility of the covers, by distance from the middle
+const FAN = [
+  { x: 0, k: 1, t: 0, o: 1 },
+  { x: 92, k: 0.7, t: 16, o: 0.85 },
+  { x: 153, k: 0.55, t: 22, o: 0.62 },
+  { x: 201, k: 0.44, t: 26, o: 0.42 },
+  { x: 240, k: 0.35, t: 28, o: 0.24 },
+  { x: 268, k: 0.26, t: 30, o: 0 }, // comes from here, leaves to here
+];
 
 export function createCinema(ctx) {
   const root = $("#cinema");
   const row = $("#cinema-row");
-  const picker = $("#cinema-scenes");
   const title = $("#cinema-title");
   const artist = $("#cinema-artist");
   const scenes = createScenes($("#cinema-canvas"));
 
   let open = false;
   let track = null;
-  let cards = {}; // -1: previous, 0: current, 1: next -> { id, node }
+  const cards = new Map(); // track id -> img
+  let scene = SCENES[store.get(KEY)] ? store.get(KEY) : "neon";
+  let layout = LAYOUTS.includes(store.get(LAYOUT_KEY)) ? store.get(LAYOUT_KEY) : null; // null: what suits the scene
+  let minute = "";
   let idle = null;
   let drawn = false;
 
-  picker.innerHTML = Object.entries(SCENES).map(([k, s]) => `<button data-scene="${k}">${s.label}</button>`).join("");
+  // the street needs the middle of the picture
+  const currentLayout = () => layout || (scene === "neon" ? "corner" : "covers");
 
-  function pick(name) {
-    if (!scenes.set(name)) return false;
+  function paint() {
+    root.dataset.scene = scene;
+    root.dataset.layout = currentLayout();
+  }
+
+  function setScene(name) {
+    if (!SCENES[name]) return;
+    scene = name;
     store.set(KEY, name);
     drawn = false;
-    root.dataset.scene = name;
-    for (const b of picker.querySelectorAll("[data-scene]")) b.setAttribute("aria-pressed", String(b.dataset.scene === name));
-    glide(picker, "scenes");
-    return true;
+    if (open) scenes.set(name);
+    paint();
+  }
+
+  function setLayout(name) {
+    layout = name;
+    store.set(LAYOUT_KEY, name);
+    paint();
+    if (motionOn()) root.querySelector(".cinema-stage").animate([{ opacity: 0, transform: "scale(0.97)" }, { opacity: 1, transform: "none" }], { duration: 520, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
   }
 
   function show() {
-    const wanted = store.get(KEY);
-    if (!pick(SCENES[wanted] ? wanted : "neon")) return ctx.toast("This device cannot draw the scenes.");
+    if (!scenes.set(scene)) return ctx.toast("This device cannot draw the scenes.");
+    paint();
     open = true;
     root.hidden = false;
     document.documentElement.classList.add("in-cinema");
@@ -59,96 +85,89 @@ export function createCinema(ctx) {
   function wake() {
     root.classList.remove("is-idle");
     clearTimeout(idle);
-    idle = setTimeout(() => open && root.classList.add("is-idle"), IDLE_MS);
+    idle = setTimeout(() => {
+      if (!open) return;
+      if (ctx.busy()) wake();
+      else root.classList.add("is-idle");
+    }, IDLE_MS);
   }
 
   // ------------------------------------------------------------
-  // Carousel
+  // Covers: what was played on the left, what comes next on the right
   // ------------------------------------------------------------
 
-  function place(slot, card) {
-    cards[slot] = card;
-    if (card) card.node.dataset.slot = slot;
+  function place(node, slot) {
+    const f = FAN[Math.min(Math.abs(slot), FAN.length - 1)];
+    const sign = Math.sign(slot);
+    node.dataset.slot = slot;
+    for (const [k, v] of [["s", slot], ["a", Math.abs(slot)], ["x", sign * f.x], ["k", f.k], ["t", -sign * f.t], ["o", f.o]]) node.style.setProperty(`--${k}`, v);
   }
 
   function create(t, slot) {
-    if (!t?.cover) return null;
     const node = document.createElement("img");
     node.alt = "";
     node.src = t.cover;
-    node.dataset.slot = slot > 0 ? 2 : -2; // comes in from outside
+    place(node, (Math.sign(slot) || 1) * (REACH + 1));
     row.append(node);
     void node.offsetWidth;
-    return { id: t.id, node };
-  }
-
-  function drop(card, to) {
-    if (!card) return;
-    card.node.dataset.slot = to;
-    setTimeout(() => card.node.remove(), 700);
+    return node;
   }
 
   function setTrack(t) {
     if (t?.id === track?.id) return;
-    const before = track;
     track = t;
     setTitle(title, t?.name || "Nothing playing");
     artist.textContent = t?.artists || "";
-    if (!t) {
-      for (const k of [-1, 0, 1]) drop(cards[k], 2);
-      cards = {};
-      return;
-    }
-    if (cards[-1]?.id === t.id) {
-      // back: everything moves to the right
-      const [p, c, n] = [cards[-1], cards[0], cards[1]];
-      drop(n, 2);
-      place(1, c);
-      place(0, p);
-      cards[-1] = null;
-      return;
-    }
-    const [p, c, n] = [cards[-1], cards[0], cards[1]];
-    drop(p, -2);
-    cards[-1] = null;
-    if (before) place(-1, c);
-    else drop(c, -2);
-    if (n?.id === t.id) place(0, n);
-    else {
-      drop(n, 2);
-      place(0, create(t, 1));
-    }
-    cards[1] = null;
+    $("#cinema-label").style.backgroundImage = t?.cover ? `url("${t.cover}")` : "";
   }
 
-  function setNext(t) {
-    if (cards[1]?.id === t?.id) return;
-    drop(cards[1], 2);
-    place(1, t && t.id !== track?.id ? create(t, 1) : null);
+  // before and after: lists of { id, cover }, the closest one first
+  function setAround(before, after) {
+    const slots = new Map(); // a track only appears once, as close as possible
+    const add = (t, slot) => t?.cover && !slots.has(t.id) && slots.set(t.id, { t, slot });
+    add(track, 0);
+    let [l, r] = [0, 0];
+    for (const t of after) if (r < REACH && t?.cover && !slots.has(t.id)) add(t, ++r);
+    for (const t of before) if (l < REACH && t?.cover && !slots.has(t.id)) add(t, -++l);
+
+    for (const [id, node] of cards) {
+      if (slots.has(id)) continue;
+      cards.delete(id);
+      place(node, (Math.sign(Number(node.dataset.slot)) || -1) * (REACH + 1));
+      node.style.scale = "";
+      setTimeout(() => node.remove(), 750);
+    }
+    for (const [id, { t, slot }] of slots) {
+      if (!cards.has(id)) cards.set(id, create(t, slot));
+      const node = cards.get(id);
+      place(node, slot);
+      if (slot) node.style.scale = "";
+    }
+  }
+
+  function clock() {
+    const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+    if (now !== minute) $("#cinema-clock").textContent = minute = now;
   }
 
   // ------------------------------------------------------------
 
   function frame({ beat, playing }) {
     if (!open) return;
+    clock();
     if (motionOn()) {
       scenes.frame({ beat, moving: playing });
-      if (cards[0]) cards[0].node.style.scale = String(1 + beat * 0.022);
+      const middle = cards.get(track?.id);
+      if (middle) middle.style.scale = String(1 + beat * 0.022);
     } else if (!drawn) {
       // animations are off: a still picture
-      scenes.frame({ beat: 0.3, moving: false });
-      drawn = true;
+      drawn = scenes.frame({ beat: 0.3, moving: false });
     }
   }
 
-  picker.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-scene]");
-    if (b) pick(b.dataset.scene);
-  });
   row.addEventListener("click", (e) => {
     const slot = Number(e.target.dataset?.slot);
-    if (slot === 1) ctx.skip(1);
-    else if (slot === -1) ctx.skip(-1);
+    if (slot) ctx.jump(slot);
     else if (slot === 0) ctx.togglePlay();
   });
   $("#cinema-full").addEventListener("click", () => {
@@ -159,5 +178,5 @@ export function createCinema(ctx) {
   for (const type of ["pointermove", "pointerdown", "keydown"]) document.addEventListener(type, () => open && wake(), { passive: true });
   window.addEventListener("resize", () => (drawn = false));
 
-  return { show, hide, frame, setTrack, setNext, setColors: (a, b) => { scenes.setColors(a, b); drawn = false; }, isOpen: () => open };
+  return { show, hide, frame, setTrack, setAround, setScene, setLayout, scene: () => scene, layout: currentLayout, setColors: (a, b) => { scenes.setColors(a, b); drawn = false; }, isOpen: () => open };
 }

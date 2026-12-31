@@ -876,10 +876,6 @@ input[type="range"]::-moz-range-thumb {
   list-style: none;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-  min-height: 120px;
 }
 
 .row {
@@ -1745,7 +1741,7 @@ button.row:active {
 
 .home:not([hidden]),
 .page:not([hidden]) {
-  animation: enter 0.35s var(--ease);
+  animation: fade 0.3s ease-out;
 }
 
 .page .detail-cover {
@@ -1901,8 +1897,7 @@ button.row:active {
   overflow-y: auto;
   opacity: 0;
   visibility: hidden;
-  transform: translateY(28px);
-  transition: opacity 0.3s var(--ease), transform 0.45s var(--ease), visibility 0s linear 0.3s;
+  transition: opacity 0.32s var(--ease), visibility 0s linear 0.32s;
 }
 
 .main {
@@ -1921,10 +1916,6 @@ button.row:active {
   opacity: 0;
   visibility: hidden;
   transition-delay: 0s, 0s, 0.3s;
-}
-
-.np-open .dock {
-  transform: translateY(30px);
 }
 
 .ctl-play {
@@ -2328,39 +2319,6 @@ button.row:active {
   from {
     filter: blur(8px);
   }
-}
-
-/* covers that fly between views */
-::view-transition {
-  pointer-events: none;
-}
-
-::view-transition-group(cover) {
-  animation-duration: 0.38s;
-  animation-timing-function: cubic-bezier(0.3, 1.15, 0.4, 1);
-}
-
-::view-transition-old(cover),
-::view-transition-new(cover) {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 0.26s;
-}
-
-/* the browser animates the whole view now, so the views themselves must not */
-.is-flying .np,
-.is-flying .main,
-.is-flying .dock,
-.is-flying .dock-fade,
-.is-flying .home,
-.is-flying .page {
-  animation: none !important;
-  transition: none !important;
 }
 
 /* light behind the cover, driven by the beat (js/beat.js) */
@@ -2767,33 +2725,6 @@ button.row:active {
   padding-right: 144px;
 }
 
-.cinema-scenes {
-  display: flex;
-  gap: 4px;
-  margin: 0 auto;
-  padding: 4px;
-  border-radius: 999px;
-  background: rgb(10 10 14 / 0.55);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.cinema-scenes button {
-  flex: none;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-2);
-  transition: background 0.25s, color 0.25s;
-}
-
-.cinema-scenes button[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.18);
-  color: var(--text);
-}
-
 .cinema-stage {
   position: absolute;
   inset: 0;
@@ -2807,55 +2738,6 @@ button.row:active {
 
 .cinema-stage > * {
   pointer-events: auto;
-}
-
-.cinema-row {
-  --size: min(42dvh, 58vw);
-  position: relative;
-  width: var(--size);
-  height: var(--size);
-}
-
-.cinema-row img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: 6%;
-  cursor: pointer;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
-  transition: transform 0.65s var(--ease), opacity 0.5s var(--ease);
-  will-change: transform, scale;
-}
-
-.cinema-row img[data-slot="-2"] {
-  transform: translateX(-170%) scale(0.4);
-  opacity: 0;
-}
-
-.cinema-row img[data-slot="-1"] {
-  transform: translateX(-92%) scale(0.58);
-  opacity: 0.45;
-}
-
-.cinema-row img[data-slot="0"] {
-  z-index: 1;
-}
-
-.cinema-row img[data-slot="1"] {
-  transform: translateX(92%) scale(0.58);
-  opacity: 0.45;
-}
-
-.cinema-row img[data-slot="2"] {
-  transform: translateX(170%) scale(0.4);
-  opacity: 0;
-}
-
-.cinema-row img[data-slot="1"]:hover,
-.cinema-row img[data-slot="-1"]:hover {
-  opacity: 0.9;
 }
 
 .cinema-text {
@@ -2920,7 +2802,7 @@ button.row:active {
 }
 
 /* the street needs the middle of the picture: cover and title sit below left */
-[data-scene="neon"] .cinema-stage {
+[data-layout="corner"] .cinema-stage {
   flex-direction: row;
   align-items: flex-end;
   justify-content: flex-start;
@@ -2928,37 +2810,23 @@ button.row:active {
   padding: 0 40px calc(var(--safe-bottom) + 40px);
 }
 
-[data-scene="neon"] .cinema-row {
+[data-layout="corner"] .cinema-row {
   --size: clamp(104px, 24dvh, 240px);
   flex: none;
 }
 
-[data-scene="neon"] .cinema-row img[data-slot="-1"] {
-  transform: translateX(-140%) scale(0.58);
-  opacity: 0;
-}
-
-[data-scene="neon"] .cinema-row img[data-slot="1"] {
-  transform: translateY(-120%) scale(0.5);
-  opacity: 0;
-}
-
-[data-scene="neon"] .cinema-text {
+[data-layout="corner"] .cinema-text {
   justify-items: start;
   text-align: left;
 }
 
 @media (max-width: 640px) {
-  [data-scene="neon"] .cinema-stage {
+  [data-layout="corner"] .cinema-stage {
     flex-direction: column;
     align-items: flex-start;
     justify-content: flex-end;
     gap: 16px;
     padding: 0 22px calc(var(--safe-bottom) + 30px);
-  }
-
-  .cinema-scenes button {
-    padding: 0 11px;
   }
 }
 

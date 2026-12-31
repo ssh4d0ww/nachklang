@@ -22,42 +22,62 @@ export function setMotion(on) {
 system.addEventListener("change", applyMotion);
 
 // ------------------------------------------------------------------
-// Flying covers (View Transitions API)
-// `from` and `to()` are the same cover before and after `update()`. The browser
-// animates position and size in between. Without support it just switches.
+// Flying covers: a copy of the cover travels from its old place to the new
+// one while the views cross-fade below. Only transform and opacity change, so
+// the graphics card does all the work.
+// `from` and `to()` are the same cover before and after `update()`.
 // ------------------------------------------------------------------
 
-let current = null;
-let named = null; // element that carries the transition name right now
+const FLIGHT = "linear(0, 0.21 6%, 0.52 14%, 0.8 25%, 0.95 36%, 1.012 48%, 1.018 56%, 1.004 74%, 1)";
+
+let flight = null; // { copy, target }
 let done = Promise.resolve();
 
-function name(el) {
-  if (named) named.style.viewTransitionName = "";
-  named = el || null;
-  if (named) named.style.viewTransitionName = "cover";
+function land(f) {
+  f.copy.remove();
+  if (f.target) f.target.style.visibility = "";
+  if (flight === f) flight = null;
 }
 
 export function fly(from, update, to) {
-  if (!document.startViewTransition || !motionOn() || !from) {
-    update();
+  const a = motionOn() && from?.getBoundingClientRect();
+  if (flight) land(flight);
+  if (!a?.width) return update();
+  const radius = parseFloat(getComputedStyle(from).borderTopLeftRadius) || parseFloat(getComputedStyle(from.parentElement).borderTopLeftRadius) || 0;
+  const round = (el, w) => {
+    const r = getComputedStyle(el).borderTopLeftRadius;
+    return r.endsWith("%") ? (parseFloat(r) / 100) * w : parseFloat(r) || radius;
+  };
+  const ra = round(from, a.width);
+  const copy = from.cloneNode(true);
+  copy.removeAttribute("id");
+  update();
+
+  const target = to();
+  const b = target?.getBoundingClientRect();
+  copy.className = `${from.classList.contains("liked-thumb") ? "liked-thumb " : ""}fx-cover`;
+  const f = (flight = { copy, target: b?.width ? target : null });
+  // as large as the larger one: blowing up a small picture (and its shadow)
+  // is slow, shrinking a large one is not
+  const end = b?.width > a.width ? b : a;
+  copy.style.cssText = `left:${end.left}px;top:${end.top}px;width:${end.width}px;height:${end.height}px;${from.style.backgroundImage ? `background-image:${from.style.backgroundImage}` : ""}`;
+  document.body.append(copy);
+  if (!f.target) {
+    done = copy.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220 }).finished.catch(() => {}).then(() => land(f));
     return;
   }
-  name(from);
-  root.classList.add("is-flying");
-  const t = document.startViewTransition(() => {
-    name(null);
-    update();
-    name(to());
-  });
-  current = t;
-  t.ready.catch(() => {}); // skipped, e.g. because the next one already started
-  done = t.finished
-    .catch(() => {})
-    .then(() => {
-      if (current !== t) return;
-      name(null);
-      root.classList.remove("is-flying");
-    });
+  target.style.visibility = "hidden";
+  const at = (r, radius) => {
+    const k = r.width / end.width;
+    return { transform: `translate(${r.left - end.left}px, ${r.top - end.top}px) scale(${k})`, borderRadius: `${radius / k}px` };
+  };
+  done = copy
+    .animate(
+      [at(a, ra), at(b, round(target, b.width))],
+      { duration: 520, easing: FLIGHT, fill: "forwards" }
+    )
+    .finished.catch(() => {})
+    .then(() => land(f));
 }
 
 // resolves when no cover is in the air

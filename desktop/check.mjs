@@ -52,6 +52,10 @@ for (const [id, title, artist, seconds] of songs) {
   const found = await page.evaluate((a) => window.__TAURI__.core.invoke("track_facts", a).catch((e) => `error: ${e}`), { id, title, artist, seconds });
   console.log("facts:", title, JSON.stringify(found));
 }
+for (const [id, title, artist, seconds] of [...songs, ["1111111111111111111111", "CRAMPS - Slowed", "nevora", 88], ["2222222222222222222222", "KINETIC - Slowed", "DJ Javi26", 91]]) {
+  const s = await page.evaluate((a) => window.__TAURI__.core.invoke("similar_songs", a).catch((e) => `error: ${e}`), { id, title, artist, seconds });
+  console.log("similar:", title, typeof s === "string" ? s : `${s.ids.length} ids, ${s.songs.length} songs ${s.songs.slice(0, 3).map((x) => `${x.artist}: ${x.title}`).join(" | ")}`);
+}
 const widevine = await page.evaluate(() =>
   navigator
     .requestMediaKeySystemAccess("com.widevine.alpha", [{ initDataTypes: ["cenc"], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"', robustness: "SW_SECURE_CRYPTO" }] }])

@@ -371,6 +371,11 @@ export function createDemoApi() {
       const i = Number(id.replace("dart", ""));
       return page([albums[i]]);
     },
+    async similar(id) {
+      await sleep(300);
+      return items.filter((t) => t.id !== id).sort(() => Math.random() - 0.5);
+    },
+
     async search(q) {
       await sleep(260);
       q = q.toLowerCase().trim();

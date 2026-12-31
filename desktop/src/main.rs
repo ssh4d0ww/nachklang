@@ -5,6 +5,7 @@
 
 mod facts;
 mod login;
+mod radio;
 
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -75,7 +76,7 @@ fn main() {
                 .build(),
         )
         .manage(login::Login::default())
-        .invoke_handler(tauri::generate_handler![facts::track_facts, login::login_listen, login::login_wait])
+        .invoke_handler(tauri::generate_handler![facts::track_facts, login::login_listen, login::login_wait, radio::similar_songs])
         .setup(|app| {
             tray(app)?;
             Ok(())

@@ -2,6 +2,8 @@
 // one fragment shader: a small program that computes the color of each pixel.
 // They all get the same inputs, so a new scene only needs a new entry below.
 
+import { MORE } from "./shaders.js";
+
 const HEAD = `
 precision highp float;
 uniform vec2 size;    // pixels
@@ -221,6 +223,8 @@ vec3 color(vec2 p) {
   return col;
 }`,
   },
+
+  ...MORE,
 };
 
 const VERTEX = "attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }";
@@ -235,13 +239,17 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
-export function createScenes(canvas) {
+// fixed: size of the picture in pixels, otherwise it follows the element
+export function createScenes(canvas, { fixed = null } = {}) {
   let gl = null;
+  let parallel = null; // lets the browser compile in the background
   let programs = {};
-  let active = null;
+  let active = null; // what is drawn
+  let wanted = null; // what will be drawn as soon as it is compiled
   let time = 20; // not at 0, some scenes need a moment to fill
   let last = 0;
   let scale = 1; // resolution, goes down when the computer cannot keep up
+  let best = 17; // shortest time between two frames, depends on the display
   let slow = 0;
   let colors = null; // current colors, follow the target smoothly
   let target = [[0.6, 0.5, 1], [1, 0.4, 0.7]];
@@ -249,42 +257,51 @@ export function createScenes(canvas) {
   function setup() {
     gl = canvas.getContext("webgl", { alpha: false, antialias: false, powerPreference: "high-performance" });
     if (!gl) return false;
+    parallel = gl.getExtension("KHR_parallel_shader_compile");
     programs = {};
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     return true;
   }
 
-  function program(name) {
+  // starts compiling and does not wait for it
+  function prepare(name) {
     if (programs[name]) return programs[name];
     const pr = gl.createProgram();
-    for (const [type, src] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, HEAD + SCENES[name].code + TAIL]]) {
+    const shaders = [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, HEAD + SCENES[name].code + TAIL]].map(([type, src]) => {
       const sh = gl.createShader(type);
       gl.shaderSource(sh, src);
       gl.compileShader(sh);
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(sh));
       gl.attachShader(pr, sh);
-    }
+      return sh;
+    });
     gl.bindAttribLocation(pr, 0, "p");
     gl.linkProgram(pr);
-    const at = (n) => gl.getUniformLocation(pr, n);
-    return (programs[name] = { pr, size: at("size"), time: at("time"), beat: at("beat"), c1: at("c1"), c2: at("c2") });
+    return (programs[name] = { pr, shaders, ready: false, failed: false });
+  }
+
+  function isReady(name) {
+    const u = prepare(name);
+    if (u.ready || u.failed) return u.ready;
+    if (parallel && !gl.getProgramParameter(u.pr, parallel.COMPLETION_STATUS_KHR)) return false;
+    if (!gl.getProgramParameter(u.pr, gl.LINK_STATUS)) {
+      u.failed = true;
+      if (!gl.isContextLost()) console.error("Scene", name, u.shaders.map((x) => gl.getShaderInfoLog(x)).join(" "));
+      return false;
+    }
+    for (const n of ["size", "time", "beat", "c1", "c2"]) u[n] = gl.getUniformLocation(u.pr, n);
+    return (u.ready = true);
   }
 
   canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());
   canvas.addEventListener("webglcontextrestored", setup);
 
-  // returns false if the scene cannot be drawn on this device
+  // returns false if this device cannot draw scenes at all
   function set(name) {
     if (!gl && !setup()) return false;
-    try {
-      program(name);
-      active = name;
-      return true;
-    } catch (e) {
-      console.warn("Scene:", e.message);
-      return false;
-    }
+    wanted = name;
+    prepare(name);
+    return true;
   }
 
   function setColors(a, b) {
@@ -294,28 +311,16 @@ export function createScenes(canvas) {
   function resize() {
     // full sharpness is not visible in these soft pictures
     const k = Math.min(devicePixelRatio || 1, 1.25) * scale;
-    const w = Math.round(canvas.clientWidth * k), h = Math.round(canvas.clientHeight * k);
+    const [w, h] = fixed || [Math.round(canvas.clientWidth * k), Math.round(canvas.clientHeight * k)];
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
     }
   }
 
-  function frame({ beat = 0, moving = true }) {
-    if (!gl || !active || gl.isContextLost()) return;
-    const now = performance.now();
-    const dt = last ? now - last : 16;
-    last = now;
-    if (moving && dt < 200) time += dt / 1000;
-    // several slow frames in a row: draw fewer pixels
-    slow = dt > 24 && dt < 200 ? slow + 1 : Math.max(0, slow - 2);
-    if (slow > 40 && scale > 0.45) {
-      scale *= 0.8;
-      slow = 0;
-    }
-    colors = colors ? colors.map((c, i) => c.map((v, j) => v + (target[i][j] - v) * Math.min(1, dt / 500))) : target;
+  function draw(name, beat) {
+    const u = programs[name];
     resize();
-    const u = program(active);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(u.pr);
     gl.enableVertexAttribArray(0);
@@ -328,7 +333,41 @@ export function createScenes(canvas) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
+  function step(moving) {
+    const now = performance.now();
+    const dt = last ? now - last : 16;
+    last = now;
+    if (moving && dt < 200) time += dt / 1000;
+    colors = colors ? colors.map((c, i) => c.map((v, j) => v + (target[i][j] - v) * Math.min(1, dt / 500))) : target;
+    return dt;
+  }
+
+  // true if something was drawn
+  function frame({ beat = 0, moving = true }) {
+    if (!gl || !wanted || gl.isContextLost()) return false;
+    if (wanted !== active && isReady(wanted)) active = wanted;
+    if (!active) return false;
+    const dt = step(moving);
+    // Several frames in a row come late for this display: draw fewer pixels.
+    if (dt > 4) best = Math.min(17, best + 0.01, Math.max(dt, 5));
+    slow = dt > best * 1.6 && dt < 200 ? slow + 1 : Math.max(0, slow - 1.5);
+    if (slow > 30 && scale > 0.4) {
+      scale *= 0.82;
+      slow = 0;
+    }
+    draw(active, beat);
+    return true;
+  }
+
+  // one picture of any scene, for the previews; false while it is compiling
+  function snap(name, beat) {
+    if ((!gl && !setup()) || gl.isContextLost() || !isReady(name)) return false;
+    colors ??= target;
+    draw(name, beat);
+    return true;
+  }
+
   const rest = () => (last = 0);
 
-  return { set, setColors, frame, rest, active: () => active };
+  return { set, setColors, frame, snap, step, rest };
 }

@@ -414,7 +414,7 @@ const p = view.preview || {};
         // the other favorites follow
         await ctx.play({ uris: tracks.map((x) => x.uri), offset: { position: index ?? 0 } });
       } else if (view.kind === "search") {
-        await ctx.play({ uris: [track.uri] });
+        await ctx.playSong(track);
       } else if (view.kind === "liked") {
         const user = await getMe();
         const start = shuffle ? Math.floor(Math.random() * Math.max(1, tracks.length)) : index ?? 0;
@@ -482,6 +482,16 @@ const p = view.preview || {};
   };
   list.addEventListener("click", onClick);
   root.addEventListener("click", onClick);
+
+  // the mouse rests on a search result: look for similar songs already, so
+  // that everything is ready when it is clicked
+  let resting = null;
+  root.addEventListener("pointerover", (e) => {
+    clearTimeout(resting);
+    const view = top();
+    const row = view?.kind === "search" && e.pointerType === "mouse" && e.target.closest("[data-play]");
+    if (row) resting = setTimeout(() => ctx.hoverSong(view.tracks[Number(row.dataset.play)]), 180);
+  });
 
   input.addEventListener("input", () => {
     const q = input.value.trim();

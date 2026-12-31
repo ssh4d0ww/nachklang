@@ -99,6 +99,9 @@ export function createSpotifyApi() {
     // since February 2026: at most 10 results per type
     search: (q) => request("GET", "/search", { query: { q, type: "track,artist,album,playlist", limit: 10 } }),
 
+    findTracks: (q, limit) => request("GET", "/search", { query: { q, type: "track", limit } }),
+    track: (id) => request("GET", `/tracks/${id}`),
+
     // since February 2026: library via Spotify URIs
     isSaved: (uris) => request("GET", "/me/library/contains", { query: { uris: uriList(uris) } }),
     save: (uris) => request("PUT", "/me/library", { query: { uris: uriList(uris) } }),

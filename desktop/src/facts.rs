@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-const API: &str = "https://api.deezer.com";
+pub(crate) const API: &str = "https://api.deezer.com";
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Facts {
@@ -16,22 +16,24 @@ pub struct Facts {
 }
 
 #[derive(Deserialize)]
-struct Results {
+pub(crate) struct Results {
     #[serde(default)]
-    data: Vec<Hit>,
+    pub(crate) data: Vec<Hit>,
 }
 
 #[derive(Deserialize)]
-struct Hit {
-    id: u64,
-    title: String,
+pub(crate) struct Hit {
+    pub(crate) id: u64,
+    pub(crate) title: String,
     duration: f64,
-    artist: Artist,
+    pub(crate) artist: Artist,
 }
 
 #[derive(Deserialize)]
-struct Artist {
-    name: String,
+pub(crate) struct Artist {
+    #[serde(default)]
+    pub(crate) id: u64,
+    pub(crate) name: String,
 }
 
 #[derive(Deserialize)]
@@ -118,7 +120,7 @@ fn from_deezer(agent: &ureq::Agent, title: &str, artist: &str, seconds: f64) -> 
 }
 
 // Guests are written differently everywhere: "Song (feat. X)", "Song [with X]"
-fn without_guests(title: &str) -> String {
+pub(crate) fn without_guests(title: &str) -> String {
     let lower = title.to_lowercase();
     // lowercasing can change the length of rare letters, then keep the title
     if lower.len() != title.len() {
@@ -137,13 +139,13 @@ fn without_guests(title: &str) -> String {
 }
 
 // "BLUFF - Slowed" and "Bluff (slowed)" are the same title
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
 // Slowed and sped-up versions have the same name parts but another tempo, so
 // title, artist and length all have to fit.
-fn matches(hits: &[Hit], title: &str, artist: &str, seconds: f64) -> Vec<u64> {
+pub(crate) fn matches(hits: &[Hit], title: &str, artist: &str, seconds: f64) -> Vec<u64> {
     let (title, artist) = (plain(&without_guests(title)), plain(artist));
     hits.iter()
         .filter(|h| plain(&without_guests(&h.title)) == title && (h.duration - seconds).abs() <= 3.0)
@@ -160,7 +162,7 @@ mod tests {
     use super::*;
 
     fn hit(id: u64, title: &str, artist: &str, duration: f64) -> Hit {
-        Hit { id, title: title.into(), duration, artist: Artist { name: artist.into() } }
+        Hit { id, title: title.into(), duration, artist: Artist { id: 0, name: artist.into() } }
     }
 
     #[test]

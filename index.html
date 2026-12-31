@@ -22,6 +22,7 @@
   <div id="backdrop" aria-hidden="true">
     <div class="bd-layer"></div>
     <div class="bd-layer"></div>
+    <canvas id="look-canvas"></canvas>
     <div class="bd-shade"></div>
   </div>
 
@@ -133,6 +134,7 @@
               <span id="device-name">Choose device</span>
             </button>
             <div class="topbar-actions">
+              <button class="icon-btn" id="btn-look" aria-label="Player look"><i data-icon="sparkle"></i></button>
               <button class="icon-btn" id="btn-cinema" aria-label="Cinema mode" data-keys="C"><i data-icon="cinema"></i></button>
               <button class="icon-btn" id="btn-queue" aria-label="Queue"><i data-icon="queue"></i></button>
             </div>
@@ -232,12 +234,14 @@
     <canvas id="cinema-canvas"></canvas>
     <div class="cinema-top cinema-ui">
       <button class="icon-btn" id="cinema-close" aria-label="Leave cinema mode"><i data-icon="down"></i></button>
-      <div class="cinema-scenes" id="cinema-scenes" role="group" aria-label="Scene"></div>
+      <span class="cinema-space"></span>
+      <button class="icon-btn" id="cinema-look" aria-label="Look and layout"><i data-icon="sparkle"></i></button>
       <button class="icon-btn" id="cinema-full" aria-label="Full screen"><i data-icon="expand"></i></button>
     </div>
     <div class="cinema-stage">
-      <div class="cinema-row" id="cinema-row"></div>
+      <div class="cinema-row" id="cinema-row"><div class="cinema-disc" aria-hidden="true"><i id="cinema-label"></i></div></div>
       <div class="cinema-text">
+        <time id="cinema-clock"></time>
         <h2 id="cinema-title"></h2>
         <p id="cinema-artist"></p>
         <div class="cinema-controls cinema-ui">
@@ -297,6 +301,7 @@
       <div class="set-box">
         <button class="set-row" id="btn-speaker" role="switch" aria-checked="false" hidden><span class="set-icon" style="--h:150"><i data-icon="speaker"></i></span><span class="set-text">Play on this device<small id="speaker-status">Off</small></span><span class="switch"></span></button>
         <button class="set-row" id="btn-level" role="switch" aria-checked="true" hidden><span class="set-icon" style="--h:205"><i data-icon="volume"></i></span><span class="set-text">Even out loudness<small>Turns loud songs down, like Spotify does</small></span><span class="switch"></span></button>
+        <button class="set-row" id="btn-radio" role="switch" aria-checked="true"><span class="set-icon" style="--h:270"><i data-icon="radio"></i></span><span class="set-text">Keep the music going<small>Plays similar songs when nothing else is up next</small></span><span class="switch"></span></button>
         <button class="set-row" id="btn-facts" role="switch" aria-checked="true" hidden><span class="set-icon" style="--h:350"><i data-icon="pulse"></i></span><span class="set-text">Look up tempo and loudness<small>Asks ReccoBeats and Deezer about the song</small></span><span class="switch"></span></button>
       </div>
     </section>
@@ -310,6 +315,20 @@
     </section>
     <p class="fine set-note">Nachklang is a personal project and is not affiliated with Spotify or Liner.</p>
   </div>
+
+  <section class="sheet panel" id="sheet-looks" aria-label="Look">
+    <div class="sheet-grip"></div>
+    <div class="side-head">
+      <h3>Look</h3>
+      <div class="segmented looks-tabs">
+        <button data-show="look" class="is-active">Look</button>
+        <button data-show="layout">Layout</button>
+      </div>
+      <button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button>
+    </div>
+    <div class="looks" id="looks"></div>
+    <div class="looks" id="layouts" hidden></div>
+  </section>
 
   <section class="sheet panel" id="sheet-theme" aria-label="Theme">
     <div class="sheet-grip"></div>

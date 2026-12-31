@@ -18,6 +18,8 @@ import { factsAvailable, factsWanted, knownFacts, lookUp, setFactsWanted } from 
 import { createThemePicker, gradient, rgb, savedTheme, themeColors, THEMES } from "./themes.js";
 import { glide, growPanel, setupTips, shrinkPanel } from "./ui.js";
 import { createEcho } from "./echo.js";
+import { createLooks } from "./looks.js";
+import { createRadio, radioWanted, setRadioWanted } from "./radio.js";
 import { applyMotion, FLIP_MS, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -92,6 +94,8 @@ const library = createLibrary({
   api: () => api,
   deviceId: () => deviceId(),
   play: (body) => playBody(body),
+  playSong: (track) => playSong(track),
+  hoverSong: (track) => radio.similar(track),
   setShuffle: async (on) => {
     try {
       await api.shuffle(on, deviceId());
@@ -129,10 +133,15 @@ const stats = createStats({
 });
 
 const cinema = createCinema({
-  skip: (dir) => skip(dir),
+  jump: (n) => jump(n),
+  busy: () => !!openSheetEl,
   togglePlay: () => togglePlay(),
   toast: (t) => toast(t),
 });
+
+const looks = createLooks({ canvas: $("#look-canvas"), sheet: $("#sheet-looks"), cinema });
+
+const radio = createRadio({ api: () => api, heard: () => trail.map((t) => t.id) });
 
 const home = createHome({
   open: (kind, id, source) => library.open(kind, id, source),
@@ -297,6 +306,10 @@ function enterPlayer() {
   library.reset();
   home.reset();
   stats.reset();
+  radio.reset();
+  upcoming = [];
+  trail = [];
+  plan = null;
   recentAt = 0;
   showPlayer(false);
   showPage(false);
@@ -464,11 +477,15 @@ async function refresh() {
 }
 
 function applyState(next) {
+  const before = state;
   const prevId = state?.id;
   state = next;
   fetchedAt = performance.now();
   render();
-  if (state?.id && state.id !== prevId) onTrackChange();
+  if (state?.id && state.id !== prevId) {
+    remember(before);
+    onTrackChange();
+  }
   if (!state?.id && prevId) {
     setBackdrop(null);
     likeFor = null;
@@ -613,22 +630,102 @@ function onTrackChange() {
   );
 }
 
-// The next track, known in advance: "next" can then react immediately instead
-// of waiting for Spotify.
-let nextUp = null;
+// ------------------------------------------------------------------
+// What was and what comes: the queue is known in advance, so "next" can react
+// immediately, and the cinema mode shows the covers around the current one.
+// ------------------------------------------------------------------
+
+let upcoming = []; // tracks from the queue, the next one first
+let trail = []; // tracks played before, the latest one last
+let plan = null; // similar songs for when the queue ends: { id, list, sent }
+
+const small = (item) => item && { id: item.id, cover: normalize({ item }).cover };
+
+function showAround() {
+  const next = upcoming.length ? upcoming : (plan?.id === state?.id && plan?.list) || [];
+  cinema.setAround(trail.slice(-8).reverse().map((t) => small(t.item)), next.slice(0, 8).map((t) => t.name && small(t)));
+}
+
+function remember(before) {
+  const at = upcoming.findIndex((t) => t.id === state.id);
+  if (trail.at(-1)?.id === state.id) {
+    // went back
+    trail.pop();
+    if (before?.item) upcoming.unshift(before.item);
+  } else {
+    // tracks that were jumped over count too, "previous" leads to them
+    const past = [before?.id && before.item, ...(at > 0 ? upcoming.slice(0, at) : [])].filter(Boolean);
+    for (const item of past) trail.push({ id: item.id, item, uri: item.uri, context: before.contextUri });
+    trail = trail.slice(-40);
+    upcoming = at >= 0 ? upcoming.slice(at + 1) : [];
+  }
+  showAround();
+}
 
 async function loadNextUp() {
-  nextUp = null;
   const id = state?.id;
   try {
     const q = await api.queue();
     if (!id || state?.id !== id || q?.currently_playing?.id !== id) return;
-    nextUp = q.queue?.find(Boolean) || null;
-    const cover = nextUp && normalize({ item: nextUp }).cover;
-    if (cover) new Image().src = cover;
-    cinema.setNext(nextUp && { id: nextUp.id, cover });
+    // with nothing left Spotify repeats the current track
+    upcoming = (q.queue || []).filter((t) => t && t.id !== id);
+    for (const t of upcoming.slice(0, 4)) {
+      const { cover } = normalize({ item: t });
+      if (cover) new Image().src = cover;
+    }
+    showAround();
+    if (!upcoming.length) planAhead();
   } catch {
-    /* then "next" waits for the answer, as before */
+    /* then "next" waits for the answer */
+  }
+}
+
+// ------------------------------------------------------------------
+// Similar songs (js/radio.js)
+// ------------------------------------------------------------------
+
+async function planAhead() {
+  const { id, item } = state;
+  if (plan?.id === id || !radioWanted()) return;
+  plan = { id, list: [], sent: false };
+  const mine = plan;
+  const list = await radio.similar(item);
+  if (plan !== mine) return;
+  // some sources only know ids: get name and cover of the first few
+  const first = await Promise.all(list.slice(0, 5).map((t) => (t.name ? t : api.track(t.id).catch(() => t))));
+  if (plan !== mine) return;
+  mine.list = [...first.filter(Boolean), ...list.slice(5)];
+  showAround();
+  if (tab === "queue") loadList();
+}
+
+// shortly before the end: put the next similar song into the queue
+function keepGoing() {
+  if (!plan?.list.length || plan.sent || plan.id !== state?.id || !state.playing || state.repeat !== "off") return;
+  if (!radioWanted() || state.duration - currentPosition() > 12000) return;
+  plan.sent = true;
+  api.addToQueue(plan.list[0].uri, deviceId()).then(() => {
+    upcoming = plan.list[0].name ? [plan.list[0]] : [];
+  }, () => {});
+}
+
+// One song from the search or the history. Similar ones follow, if we find
+// them quickly; otherwise they are added while the song is playing.
+async function playSong(track) {
+  if (track.album && !state?.inactive && state?.device) {
+    // show it right away
+    quietUntil = Date.now() + 4000;
+    upcoming = [];
+    applyState({ ...state, ...normalize({ item: track, is_playing: true, device: state.device, shuffle_state: state.shuffle, repeat_state: state.repeat }) });
+  }
+  try {
+    const more = track.id ? await Promise.race([radio.similar(track), new Promise((r) => setTimeout(r, 900, []))]) : [];
+    await playBody({ uris: [track.uri, ...more.map((t) => t.uri)] });
+    quietUntil = Date.now() + 850; // Spotify needs a moment, until then it reports the old song
+  } catch (e) {
+    quietUntil = 0;
+    refresh();
+    throw e;
   }
 }
 
@@ -656,6 +753,7 @@ function swapBackdrop(image, needsBlur = false) {
 function setLights(a, b) {
   cinema.setColors(a, b);
   echo.setColors(a, b);
+  looks.setColors(a, b);
   document.documentElement.style.setProperty("--light-a", a.map(Math.round).join(" "));
   document.documentElement.style.setProperty("--light-b", b.map(Math.round).join(" "));
 }
@@ -718,16 +816,25 @@ function setBackdrop(url) {
 }
 
 // runs every frame: advance the progress smoothly
+let shownRatio = -1;
+
 function tick() {
   requestAnimationFrame(tick);
   if (!state?.id) return;
   const hit = beat.frame(currentPosition(), { playing: state.playing, visible: !cinema.isOpen() && el.player.classList.contains("np-open") });
   cinema.frame({ beat: hit, playing: state.playing });
-  if (!document.documentElement.classList.contains("is-flying")) echo.frame(hit, { playing: state.playing, visible: !document.hidden && !el.home.hidden && !cinema.isOpen() && !el.player.classList.contains("np-open") && scroller().scrollTop < 320 });
+  const npOpen = el.player.classList.contains("np-open");
+  looks.frame({ beat: hit, playing: state.playing, visible: npOpen && !cinema.isOpen() });
+  echo.frame(hit, { playing: state.playing, visible: !document.hidden && !el.home.hidden && !cinema.isOpen() && !npOpen && scroller().scrollTop < 320 });
   const pos = seekMs ?? currentPosition();
   const ratio = state.duration ? Math.min(1, pos / state.duration) : 0;
-  el.fill.style.transform = el.dockFill.style.transform = el.cinemaFill.style.transform = `scaleX(${ratio})`;
-  el.fillKnob.style.transform = el.dockKnob.style.transform = `translateX(${ratio * 100}%)`;
+  // the bars creep: moving them by a third of a pixel is enough, and most
+  // frames then have nothing to do
+  if (Math.abs(ratio - shownRatio) > 0.0007 || seekMs !== null || ratio === 0) {
+    shownRatio = ratio;
+    el.fill.style.transform = el.dockFill.style.transform = el.cinemaFill.style.transform = `scaleX(${ratio})`;
+    el.fillKnob.style.transform = el.dockKnob.style.transform = `translateX(${ratio * 100}%)`;
+  }
   const sec = Math.floor(pos / 1000);
   if (sec !== lastSecond) {
     lastSecond = sec;
@@ -827,10 +934,35 @@ async function playResume(id, s) {
   return api.play(id, { uris: [s.uri], position_ms });
 }
 
+// a cover in the cinema mode: n places to the right or left
+async function jump(n) {
+  if (n === 1 || n === -1) return skip(n);
+  try {
+    if (n < 0) {
+      const t = trail.at(n);
+      if (t) await playFromList(t.uri, t.context ? { type: t.context.split(":").at(-2) === "user" ? "" : t.context.split(":")[1], uri: t.context } : null, t.item);
+      return;
+    }
+    const item = upcoming[n - 1];
+    if (!item) return playBody({ uris: (plan?.list || []).slice(n - 1).map((t) => t.uri) });
+    quietUntil = Date.now() + 6000;
+    applyState({ ...state, ...normalize({ item, is_playing: true, device: state.device, shuffle_state: state.shuffle, repeat_state: state.repeat }), contextUri: state.contextUri });
+    for (let i = 0; i < n; i++) await api.next(deviceId());
+    settle([900, 2200]);
+  } catch (e) {
+    handleError(e);
+    quietUntil = 0;
+    refresh();
+  }
+}
+
 async function skip(dir) {
   if (!state?.id) return;
-  const guess = dir > 0 && !state.inactive ? nextUp : null;
-  nextUp = null;
+  // nothing left: go on with similar songs
+  if (dir > 0 && !upcoming.length && plan?.id === state.id && plan.list.length) {
+    return playBody({ uris: plan.list.map((t) => t.uri) }).catch(handleError);
+  }
+  const guess = dir > 0 && !state.inactive ? upcoming[0] : null;
   if (guess) {
     quietUntil = Date.now() + 4000; // until the request below is through
     applyState({ ...state, ...normalize({ item: guess, is_playing: true, device: state.device, shuffle_state: state.shuffle, repeat_state: state.repeat }), contextUri: state.contextUri });
@@ -848,7 +980,7 @@ async function skip(dir) {
 async function toggleShuffle() {
   if (!state?.id) return;
   state.shuffle = !state.shuffle;
-  nextUp = null;
+  upcoming = [];
   render();
   try {
     await api.shuffle(state.shuffle, deviceId());
@@ -1097,16 +1229,20 @@ async function loadList() {
     let html = "";
     if (tab === "queue") {
       const q = await api.queue();
-      const items = (q?.queue || []).filter(Boolean).slice(0, 40);
+      const items = (q?.queue || []).filter((t) => t && t.id !== q.currently_playing?.id).slice(0, 40);
+      const similar = plan?.id === q?.currently_playing?.id ? plan.list.filter((t) => t.name) : [];
       if (q?.currently_playing) html += `<li class="list-label">Now playing</li>` + trackRow(q.currently_playing, { meta: fmt(q.currently_playing.duration_ms) });
       html += items.length
         ? `<li class="list-label">Up next</li>` + items.map((t) => trackRow(t, { meta: fmt(t.duration_ms) })).join("")
-        : `<li class="list-empty">The queue is empty.</li>`;
+        : similar.length
+          ? `<li class="list-label">Similar songs, up next</li>` + similar.map((t) => trackRow(t, { meta: fmt(t.duration_ms) })).join("")
+          : `<li class="list-empty">The queue is empty.</li>`;
     } else {
       const r = await api.recent();
       const seen = new Set();
       const items = (r?.items || []).filter((i) => i.track && !seen.has(i.track.id) && seen.add(i.track.id));
       recentContext = new Map(items.map((i) => [i.track.uri, i.context]));
+      for (const i of items) recentTracks.set(i.track.uri, i.track);
       html = items.length
         ? items.map((i) => trackRow(i.track, { button: true, meta: ago(i.played_at) })).join("")
         : `<li class="list-empty">Nothing played yet.</li>`;
@@ -1135,10 +1271,12 @@ async function playBody(body) {
   settle([400, 1200, 2500]);
 }
 
-async function playFromList(uri, ctx = recentContext.get(uri)) {
-  const body = ctx && /^(album|playlist)$/.test(ctx.type) ? { context_uri: ctx.uri, offset: { uri } } : { uris: [uri] };
+const recentTracks = new Map(); // uri -> track, to find similar songs
+
+async function playFromList(uri, ctx = recentContext.get(uri), track = recentTracks.get(uri)) {
   try {
-    await playBody(body);
+    if (ctx && /^(album|playlist)$/.test(ctx.type)) await playBody({ context_uri: ctx.uri, offset: { uri } });
+    else await playSong(track || { uri });
     if (!wide.matches) closeSheet();
   } catch (e) {
     handleError(e);
@@ -1250,6 +1388,11 @@ async function loadRecent() {
     const r = await api.recent();
     if (api !== from) return;
     home.setRecent(r?.items || []);
+    for (const i of r?.items || []) if (i.track) recentTracks.set(i.track.uri, i.track);
+    if (!trail.length) {
+      trail = (r?.items || []).filter((i) => i.track && i.track.id !== state?.id).slice(0, 12).reverse().map((i) => ({ id: i.track.id, item: i.track, uri: i.track.uri, context: i.context?.uri || null }));
+      showAround();
+    }
     if (api.kind === "spotify") record(r?.items || []);
   } catch {
     /* just a bonus, the section stays hidden */
@@ -1419,6 +1562,11 @@ function bindEvents() {
       togglePlay();
     });
   }
+  for (const id of ["#btn-look", "#cinema-look"]) $(id).addEventListener("click", (e) => {
+    looks.prepare(state?.cover);
+    openSheet($("#sheet-looks"), e.currentTarget);
+  });
+  setInterval(keepGoing, 1000);
   for (const id of ["#btn-cinema", "#dock-cinema"]) $(id).addEventListener("click", () => cinema.show());
   $("#btn-stats").addEventListener("click", () => {
     showPlayer(false);
@@ -1490,6 +1638,7 @@ function bindEvents() {
   document.addEventListener("scroll", scrolled, { passive: true });
   for (const [sel, get, set, shown] of [
     ["#btn-level", levelWanted, (on) => (setLevelWanted(on), speaker.applyVolume()), isDesktop],
+    ["#btn-radio", radioWanted, setRadioWanted, true],
     ["#btn-facts", factsWanted, (on) => (setFactsWanted(on), applyFacts()), factsAvailable],
   ]) {
     const b = $(sel);
@@ -1535,7 +1684,7 @@ function bindEvents() {
 
   el.scrim.addEventListener("click", closeSheet);
   for (const btn of document.querySelectorAll("[data-close]")) btn.addEventListener("click", closeSheet);
-  for (const sheet of [el.side, el.devices, el.menu, themes]) bindSheetSwipe(sheet);
+  for (const sheet of [el.side, el.devices, el.menu, themes, $("#sheet-looks")]) bindSheetSwipe(sheet);
 
   for (const btn of document.querySelectorAll(".side .segmented button")) {
     btn.addEventListener("click", () => showTab(btn.dataset.tab));
@@ -1551,8 +1700,8 @@ function bindEvents() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (cinema.isOpen()) cinema.hide();
-      else if (openSheetEl) closeSheet();
+      if (openSheetEl) closeSheet();
+      else if (cinema.isOpen()) cinema.hide();
       else closePlayer();
     }
     if (!el.player.hidden && e.ctrlKey && e.key.toLowerCase() === "b" && wide.matches) {

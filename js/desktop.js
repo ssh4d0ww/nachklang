@@ -10,6 +10,7 @@ const KEEP_KEY = "nk.keepInTray";
 
 export const listenForLogin = () => T.core.invoke("login_listen");
 export const trackFacts = (track) => T.core.invoke("track_facts", track);
+export const similarSongs = (track) => T.core.invoke("similar_songs", track);
 export const waitForLogin = (url) => T.core.invoke("login_wait", { url });
 
 // actions: { toggle, next, previous }
