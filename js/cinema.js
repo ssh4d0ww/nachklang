@@ -3,6 +3,7 @@
 import { SCENES, createScenes } from "./scenes.js";
 import { motionOn, setTitle } from "./motion.js";
 import { store } from "./store.js";
+import { glide } from "./ui.js";
 
 const KEY = "nk.scene";
 const IDLE_MS = 3200;
@@ -29,7 +30,8 @@ export function createCinema(ctx) {
     store.set(KEY, name);
     drawn = false;
     root.dataset.scene = name;
-    for (const b of picker.children) b.setAttribute("aria-pressed", String(b.dataset.scene === name));
+    for (const b of picker.querySelectorAll("[data-scene]")) b.setAttribute("aria-pressed", String(b.dataset.scene === name));
+    glide(picker, "scenes");
     return true;
   }
 

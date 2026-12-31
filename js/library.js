@@ -2,6 +2,7 @@
 // The overview list lives in the sidebar. Search results and detail views open
 // in the main area; they live on a stack and "Back" pops the top one. An empty
 // stack means the home screen is showing.
+import { glide } from "./ui.js";
 import { icon } from "./icons.js";
 import { fly, landed } from "./motion.js";
 
@@ -127,6 +128,11 @@ export function createLibrary(ctx) {
     }
     if (view.kind === "search") return renderSearch(view, t);
     if (view.kind === "stats") return renderStats(view, t);
+    if (view.kind === "settings") {
+      root.innerHTML = backBar();
+      root.append(ctx.settings());
+      return;
+    }
     return renderDetail(view, t);
   }
 
@@ -242,7 +248,9 @@ export function createLibrary(ctx) {
 
   async function renderStats(view, t) {
     const paint = (html) => {
-      if (!done(t)) root.innerHTML = `${backBar()}<div class="stats">${html}</div>`;
+      if (done(t)) return;
+      root.innerHTML = `${backBar()}<div class="stats">${html}</div>`;
+      glide(root.querySelector(".st-range"), "range");
     };
     try {
       await ctx.renderStats(view, paint);
@@ -254,6 +262,10 @@ export function createLibrary(ctx) {
 
   function openStats() {
     if (top()?.kind !== "stats") push({ kind: "stats", title: "Your listening" });
+  }
+
+  function openSettings() {
+    if (top()?.kind !== "settings") push({ kind: "settings", title: "Settings" });
   }
 
   async function renderDetail(view, t) {
@@ -501,5 +513,5 @@ const p = view.preview || {};
     input.focus();
   });
 
-  return { show, reset, open, openStats, goHome, playEntity };
+  return { show, reset, open, openStats, openSettings, goHome, playEntity };
 }

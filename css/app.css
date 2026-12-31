@@ -871,11 +871,6 @@ input[type="range"]::-moz-range-thumb {
   transition: background 0.2s, color 0.2s;
 }
 
-.segmented button.is-active {
-  background: var(--fill-strong);
-  color: var(--text);
-}
-
 .track-list,
 .device-list {
   list-style: none;
@@ -1310,31 +1305,6 @@ button.row:active {
   color: var(--accent);
 }
 
-/* Menu */
-.menu-list {
-  display: grid;
-  gap: 6px;
-  padding: 0 4px;
-}
-
-.menu-item {
-  height: 48px;
-  padding: 0 14px;
-  border-radius: var(--r-item);
-  background: var(--fill);
-  text-align: left;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.menu-item:active {
-  background: var(--fill-hover);
-}
-
-.menu-item.danger {
-  color: var(--accent);
-}
-
 /* Toast */
 #toast {
   position: fixed;
@@ -1514,38 +1484,6 @@ button.row:active {
 
 .echo img:not([src]) {
   visibility: hidden;
-}
-
-.echo-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 1.5px solid rgb(var(--vivid) / 0.75);
-  opacity: 0;
-}
-
-/* sound waves travelling outwards while music is playing */
-.is-playing .echo-ring {
-  animation: echo 4.2s linear infinite;
-}
-
-.echo-ring:nth-child(2) {
-  animation-delay: -1.4s !important;
-}
-
-.echo-ring:nth-child(3) {
-  animation-delay: -2.8s !important;
-}
-
-@keyframes echo {
-  0% {
-    transform: scale(1);
-    opacity: 0.85;
-  }
-  100% {
-    transform: scale(1.9);
-    opacity: 0;
-  }
 }
 
 /* Cards: every card glows in the color of its own cover */
@@ -2005,6 +1943,7 @@ button.row:active {
   .layout {
     --gap: 12px;
     --side: clamp(248px, 23vw, 300px);
+    --main-x: calc(var(--side) + 2 * var(--gap));
     display: grid;
     grid-template-columns: var(--side) minmax(0, 1fr);
     gap: var(--gap);
@@ -2140,48 +2079,12 @@ button.row:active {
   .side .track-list {
   }
 
-  /* sheets for devices and menu float in the middle */
-  #sheet-devices,
-  #sheet-theme,
-  #sheet-menu {
-    bottom: 50%;
-    border-radius: 24px;
-    border: 0.5px solid var(--hairline);
-    transform: translateY(calc(50% + 24px));
-    opacity: 0;
-    max-width: 420px;
-    transition: transform 0.35s var(--ease), opacity 0.25s, visibility 0s linear 0.35s;
-  }
-
-  #sheet-devices::after,
-  #sheet-theme::after,
-  #sheet-menu::after,
-  #sheet-devices .sheet-grip,
-  #sheet-theme .sheet-grip,
-  #sheet-menu .sheet-grip {
-    display: none;
-  }
-
-  #sheet-devices .side-head,
-  #sheet-theme .side-head,
-  #sheet-menu .side-head {
-    padding-top: 8px;
-  }
-
-  #sheet-devices.is-open,
-  #sheet-theme.is-open,
-  #sheet-menu.is-open {
-    transform: translateY(50%);
-    opacity: 1;
-    transition: transform 0.35s var(--ease), opacity 0.2s, visibility 0s;
-  }
-
   .dock-fade {
-    left: calc(var(--side) + 2 * var(--gap));
+    left: var(--main-x);
   }
 
   .dock {
-    left: calc(var(--side) + 2 * var(--gap) + 12px);
+    left: calc(var(--main-x) + 12px);
     right: calc(var(--gap) + 12px);
     bottom: calc(var(--gap) + 6px);
     display: grid;
@@ -2264,7 +2167,7 @@ button.row:active {
   }
 
   .np {
-    left: calc(var(--side) + 2 * var(--gap));
+    left: var(--main-x);
     right: var(--gap);
     top: var(--gap);
     bottom: var(--gap);
@@ -2512,59 +2415,6 @@ button.row:active {
     background: var(--fill);
     color: var(--text);
   }
-}
-
-.menu-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.switch {
-  width: 42px;
-  height: 26px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--fill-strong);
-  transition: background 0.2s;
-}
-
-.switch::after {
-  content: "";
-  display: block;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: #fff;
-  transition: transform 0.35s var(--spring);
-}
-
-[aria-checked="true"] > .switch {
-  background: var(--accent);
-}
-
-[aria-checked="true"] > .switch::after {
-  transform: translateX(16px);
-}
-
-.menu-switch {
-  height: auto;
-  min-height: 48px;
-  padding-top: 8px;
-  padding-bottom: 8px;
-  gap: 12px;
-}
-
-.menu-switch small {
-  display: block;
-  margin-top: 1px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-3);
-}
-
-.switch {
-  flex: none;
 }
 
 /* ---------------------------------------------------------------

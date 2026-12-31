@@ -3,7 +3,7 @@
 import { icon } from "./icons.js";
 import { coverTint } from "./color.js";
 import { pickImage } from "./library.js";
-import { flipTo, setTitle } from "./motion.js";
+import { flipTo, motionOn, setTitle } from "./motion.js";
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -44,7 +44,15 @@ export function createHome(ctx) {
   const tints = new Map(); // image url -> "r g b" or null
 
   function greet() {
-    el.greeting.textContent = greeting(new Date().getHours(), name);
+    const text = greeting(new Date().getHours(), name);
+    if (el.greeting.textContent === text) return;
+    el.greeting.textContent = text;
+    shine();
+  }
+
+  // a glint of light runs through the greeting once
+  function shine() {
+    if (motionOn()) el.greeting.animate([{ backgroundPosition: "120% 0" }, { backgroundPosition: "-60% 0" }], { duration: 1900, delay: 250, easing: "cubic-bezier(0.4, 0, 0.3, 1)" });
   }
 
   function setName(n) {
@@ -70,7 +78,10 @@ export function createHome(ctx) {
     const url = has ? s.cover : "";
     if ((el.img.dataset.src || "") !== url) {
       el.img.dataset.src = url;
-      if (url) preload(url).then(() => el.img.dataset.src === url && flipTo(el.img, url));
+      if (url) {
+        preload(url).then(() => el.img.dataset.src === url && flipTo(el.img, url));
+        shine();
+      }
       else el.img.removeAttribute("src");
     }
     contextUri = s?.contextUri || null;

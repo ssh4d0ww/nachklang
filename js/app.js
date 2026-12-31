@@ -15,7 +15,9 @@ import { createStats, record } from "./stats.js";
 import { hearts, nudge, rings, setupPlay } from "./play.js";
 import { createSpeaker, levelWanted, setLevelWanted, setSpeakerWanted, speakerWanted } from "./speaker.js";
 import { factsAvailable, factsWanted, knownFacts, lookUp, setFactsWanted } from "./facts.js";
-import { createThemePicker, gradient, rgb, savedTheme, themeColors } from "./themes.js";
+import { createThemePicker, gradient, rgb, savedTheme, themeColors, THEMES } from "./themes.js";
+import { glide, growPanel, setupTips, shrinkPanel } from "./ui.js";
+import { createEcho } from "./echo.js";
 import { applyMotion, FLIP_MS, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -70,6 +72,15 @@ const el = {
   menu: $("#sheet-menu"),
   menuTitle: $("#menu-title"),
   logout: $("#btn-logout"),
+  // the settings move in and out of the page, so keep hold of them
+  settings: $("#settings"),
+  motion: $("#btn-motion"),
+  speaker: $("#btn-speaker"),
+  speakerStatus: $("#speaker-status"),
+  themeName: $("#theme-name"),
+  themeSwatch: $("#theme-swatch"),
+  fillKnob: $("#progress-fill-knob"),
+  dockKnob: $("#dock-fill-knob"),
   scrim: $("#scrim"),
   toast: $("#toast"),
   bdLayers: [...document.querySelectorAll(".bd-layer")],
@@ -106,6 +117,10 @@ const library = createLibrary({
   viewChanged: (open) => showPage(open),
   renderStats: (view, paint) => stats.render(view, paint),
   statsRange: (range) => stats.setRange(range),
+  settings: () => {
+    el.settings.hidden = false;
+    return el.settings;
+  },
 });
 
 const stats = createStats({
@@ -127,6 +142,7 @@ const home = createHome({
   openPlayer: (from) => openPlayer(from),
 });
 
+const echo = createEcho($("#echo"));
 const beat = createBeat({ button: $("#beat"), label: $("#beat-label"), clear: $("#beat-clear"), cover: el.cover, glow: $("#cover-glow") });
 const embedded = (() => {
   try {
@@ -159,6 +175,7 @@ async function init() {
   hydrateIcons();
   bindEvents();
   setupPlay();
+  setupTips();
   createThemePicker({ root: $("#theme-picker"), onPick: applyTheme });
   applyTheme();
   setupDesktop({ toggle: () => togglePlay(), next: () => skip(1), previous: () => skip(-1) });
@@ -226,7 +243,7 @@ async function connect() {
 
 const speaker = createSpeaker({
   onChange: (s) => {
-    $("#speaker-status").textContent = s.message;
+    el.speakerStatus.textContent = s.message;
     if (s.state === "ready") refresh();
   },
   // faster than waiting for the next poll
@@ -242,12 +259,12 @@ const speakerAllowed = () => auth.missingScopes(CONFIG.speakerScopes).length ===
 function updateSpeaker() {
   const spotify = api?.kind === "spotify";
   const on = spotify && speakerWanted();
-  $("#btn-speaker").hidden = !spotify;
-  $("#btn-speaker").setAttribute("aria-checked", String(on));
+  el.speaker.hidden = !spotify;
+  el.speaker.setAttribute("aria-checked", String(on));
   if (on && speakerAllowed()) speaker.start();
   else {
     speaker.stop();
-    if (on) $("#speaker-status").textContent = "Log in again to allow it";
+    if (on) el.speakerStatus.textContent = "Log in again to allow it";
   }
 }
 
@@ -272,7 +289,7 @@ function enterPlayer() {
   el.login.hidden = true;
   el.player.hidden = false;
   el.demoBadge.hidden = api.kind !== "demo";
-  el.logout.textContent = api.kind === "demo" ? "End demo" : "Log out";
+  $("#logout-label").textContent = api.kind === "demo" ? "End demo" : "Log out";
   el.menuTitle.textContent = "Nachklang";
   state = null;
   likeFor = null;
@@ -284,13 +301,14 @@ function enterPlayer() {
   showPlayer(false);
   showPage(false);
   paintMotion();
-  if (!motionOn() && !motionChosen()) toast("Animations are off in your system settings. You can turn them on in the menu.", 6000);
+  if (!motionOn() && !motionChosen()) toast("Animations are off in your system settings. You can turn them on in the settings.", 6000);
   render();
   refresh();
   startPolling();
   updateSpeaker();
   library.show(); // also fills the home screen
   if (wide.matches && tab !== "library") showTab(tab);
+  glide($(".side .segmented"), "side");
   loadRecent();
   api
     .me()
@@ -503,6 +521,7 @@ function render() {
     el.tDur.textContent = el.dockDur.textContent = "0:00";
     el.tPos.textContent = el.dockPos.textContent = "0:00";
     el.fill.style.transform = el.dockFill.style.transform = "scaleX(0)";
+    el.fillKnob.style.transform = el.dockKnob.style.transform = "";
     document.title = "Nachklang";
   }
 
@@ -633,7 +652,19 @@ function swapBackdrop(image, needsBlur = false) {
   bdIndex ^= 1;
 }
 
+// the two colors of everything that glows
+function setLights(a, b) {
+  cinema.setColors(a, b);
+  echo.setColors(a, b);
+  document.documentElement.style.setProperty("--light-a", a.map(Math.round).join(" "));
+  document.documentElement.style.setProperty("--light-b", b.map(Math.round).join(" "));
+}
+
 function applyTheme(name = savedTheme()) {
+  const theme = themeColors(name);
+  el.themeName.textContent = THEMES[name]?.label || "Your own";
+  el.themeSwatch.classList.toggle("swatch-cover", name === "cover");
+  el.themeSwatch.style.background = name === "cover" ? "" : gradient(theme);
   const style = document.documentElement.style;
   const fixed = name !== "cover";
   document.documentElement.classList.toggle("has-theme", fixed);
@@ -648,7 +679,7 @@ function applyTheme(name = savedTheme()) {
   style.setProperty("--tint", rgb(t.a).map((v, i) => Math.round(v * 0.3 + rgb(t.ground)[i] * 0.7)).join(" "));
   style.setProperty("--vivid", vivid(rgb(t.a)).join(" "));
   style.setProperty("--bottom", rgb(t.ground).map((v) => Math.round(v * 0.55)).join(" "));
-  cinema.setColors(rgb(t.a), rgb(t.b));
+  setLights(rgb(t.a), rgb(t.b));
 }
 
 function setBackdrop(url) {
@@ -675,7 +706,7 @@ function setBackdrop(url) {
     if (rgb) {
       rootStyle.setProperty("--tint", rgb.join(" "));
       rootStyle.setProperty("--vivid", vivid(rgb).join(" "));
-      cinema.setColors(...sceneColors(rgb));
+      setLights(...sceneColors(rgb));
       // color at the very bottom of the background, also used for the strip below the home indicator
       rootStyle.setProperty("--bottom", rgb.map((v) => Math.round(7 + v * 0.18)).join(" "));
     } else {
@@ -692,9 +723,11 @@ function tick() {
   if (!state?.id) return;
   const hit = beat.frame(currentPosition(), { playing: state.playing, visible: !cinema.isOpen() && el.player.classList.contains("np-open") });
   cinema.frame({ beat: hit, playing: state.playing });
+  if (!document.documentElement.classList.contains("is-flying")) echo.frame(hit, { playing: state.playing, visible: !document.hidden && !el.home.hidden && !cinema.isOpen() && !el.player.classList.contains("np-open") && scroller().scrollTop < 320 });
   const pos = seekMs ?? currentPosition();
   const ratio = state.duration ? Math.min(1, pos / state.duration) : 0;
   el.fill.style.transform = el.dockFill.style.transform = el.cinemaFill.style.transform = `scaleX(${ratio})`;
+  el.fillKnob.style.transform = el.dockKnob.style.transform = `translateX(${ratio * 100}%)`;
   const sec = Math.floor(pos / 1000);
   if (sec !== lastSecond) {
     lastSecond = sec;
@@ -878,7 +911,7 @@ async function toggleLike() {
   if (!uri) return;
   const saved = el.like.getAttribute("aria-pressed") === "true";
   el.like.setAttribute("aria-pressed", String(!saved));
-  if (!saved) hearts(el.like);
+  if (!saved) hearts(el.player.classList.contains("np-open") ? el.like : $("#dock-like"));
   try {
     await (saved ? api.unsave(uri) : api.save(uri));
     toast(saved ? "Removed from Liked Songs" : "Added to Liked Songs");
@@ -1129,7 +1162,8 @@ let resumeMode = false;
 
 async function openDevices(opts = {}) {
   resumeMode = !!opts.resume || !!state?.inactive;
-  openSheet(el.devices);
+  openSheet(el.devices, opts.anchor || (el.player.classList.contains("np-open") ? el.deviceBtn : $("#dock-device")));
+  if (openSheetEl !== el.devices) return;
   el.deviceList.innerHTML = skeleton(3);
   try {
     const d = await api.devices();
@@ -1183,6 +1217,7 @@ function showPage(open) {
   if (open && !el.home.hidden) homeScroll = scroller().scrollTop;
   el.home.hidden = open;
   el.page.hidden = !open;
+  $("#btn-home").classList.toggle("is-here", !open);
   if (open) showPlayer(false);
   if (!wide.matches) closeSheet();
   scroller().scrollTop = open ? 0 : homeScroll;
@@ -1201,7 +1236,7 @@ function closePlayer() {
 }
 
 function paintMotion() {
-  $("#btn-motion").setAttribute("aria-checked", String(motionOn()));
+  el.motion.setAttribute("aria-checked", String(motionOn()));
 }
 
 let recentAt = 0;
@@ -1228,31 +1263,56 @@ async function loadRecent() {
 // Tabs in the side panel: Library, Up next, History
 function showTab(name) {
   tab = name;
-  for (const b of document.querySelectorAll(".segmented button")) {
+  for (const b of document.querySelectorAll(".side .segmented button")) {
     const on = b.dataset.tab === name;
     b.classList.toggle("is-active", on);
     b.setAttribute("aria-selected", String(on));
   }
+  glide($(".side .segmented"), "side");
   el.paneLib.hidden = name !== "library";
   el.paneLists.hidden = name === "library";
   if (name === "library") library.show();
   else loadList();
 }
 
-function openSheet(sheet) {
-  if (openSheetEl && openSheetEl !== sheet) openSheetEl.classList.remove("is-open");
+// Large screens: the panel grows out of the button (js/ui.js).
+// Phones: it slides up from the bottom.
+function openSheet(sheet, anchor) {
+  if (openSheetEl === sheet) return closeSheet();
+  if (openSheetEl) closeSheet();
   openSheetEl = sheet;
-  sheet.classList.add("is-open");
   el.scrim.hidden = false;
-  document.documentElement.classList.add("sheet-open");
+  const panel = wide.matches && sheet !== el.side;
+  document.documentElement.classList.toggle("sheet-open", !panel);
+  el.scrim.classList.toggle("is-clear", panel);
+  if (panel) growPanel(sheet, anchor?.isConnected && anchor.offsetWidth ? anchor : $("#btn-menu"));
+  else sheet.classList.add("is-open");
 }
 
 function closeSheet() {
   if (!openSheetEl) return;
-  openSheetEl.classList.remove("is-open");
+  if (el.scrim.classList.contains("is-clear")) shrinkPanel(openSheetEl);
+  else openSheetEl.classList.remove("is-open");
   openSheetEl = null;
   el.scrim.hidden = true;
   document.documentElement.classList.remove("sheet-open");
+}
+
+// Sidebar in and out. The layout switches at once, then everything glides to
+// its new place; that is much cheaper than resizing it in every frame.
+function toggleSide(off = !document.documentElement.classList.contains("side-off"), animate = true) {
+  const parts = [el.main, el.np, $("#dock")];
+  const x = () => el.main.getBoundingClientRect().left;
+  const old = x();
+  document.documentElement.classList.toggle("side-off", off);
+  store.set("nk.side", off ? "off" : "on");
+  if (!animate || !motionOn() || !wide.matches) return;
+  const d = old - x();
+  const options = { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
+  for (const p of parts) p.animate([{ translate: `${d}px` }, { translate: "0" }], options);
+  const away = { translate: `${-Math.abs(d) - 20}px`, visibility: "visible" };
+  const here = { translate: "0", visibility: "visible" };
+  el.side.animate(off ? [here, away] : [away, here], options);
 }
 
 // Swipe a sheet down to close it
@@ -1370,7 +1430,7 @@ function bindEvents() {
   el.volume.addEventListener("input", onVolumeInput);
   el.dockVolume.addEventListener("input", onVolumeInput);
   $("#dock-open").addEventListener("click", () => openPlayer(el.dockImg));
-  $("#dock-device").addEventListener("click", () => openDevices());
+  $("#dock-device").addEventListener("click", (e) => openDevices({ anchor: e.currentTarget }));
   $("#btn-collapse").addEventListener("click", closePlayer);
   $("#btn-home").addEventListener("click", () => {
     showPlayer(false);
@@ -1390,11 +1450,44 @@ function bindEvents() {
     openSheet(el.side);
     showTab("library");
   });
-  $("#btn-menu").addEventListener("click", () => openSheet(el.menu));
-  for (const id of ["#btn-theme", "#btn-palette"]) $(id).addEventListener("click", () => {
-    closeSheet();
-    openSheet($("#sheet-theme"));
-  });
+  const themes = $("#sheet-theme");
+  const menuBtn = $("#btn-menu");
+  menuBtn.addEventListener("click", () => openSheet(el.menu, menuBtn));
+  $("#btn-palette").addEventListener("click", (e) => openSheet(themes, e.currentTarget));
+  $("#btn-theme").addEventListener("click", () => openSheet(themes, el.themeSwatch));
+  for (const [id, run] of [
+    ["#menu-stats", () => library.openStats()],
+    ["#menu-theme", () => openSheet(themes, menuBtn)],
+    ["#menu-devices", () => openDevices({ anchor: menuBtn })],
+    ["#menu-cinema", () => cinema.show()],
+    ["#menu-settings", () => library.openSettings()],
+  ]) {
+    $(id).addEventListener("click", () => {
+      closeSheet();
+      run();
+    });
+  }
+  $("#btn-side").addEventListener("click", () => toggleSide());
+  toggleSide(store.get("nk.side") === "off", false);
+
+  // the dock has its own copies of some player buttons
+  for (const name of ["like", "shuffle", "repeat"]) {
+    const [from, copy] = [$(`#btn-${name}`), $(`#dock-${name}`)];
+    const sync = () => {
+      copy.setAttribute("aria-pressed", from.getAttribute("aria-pressed"));
+      copy.classList.toggle("is-one", from.classList.contains("is-one"));
+    };
+    new MutationObserver(sync).observe(from, { attributes: true, attributeFilter: ["aria-pressed", "class"] });
+    sync();
+  }
+  $("#dock-like").addEventListener("click", toggleLike);
+  $("#dock-shuffle").addEventListener("click", toggleShuffle);
+  $("#dock-repeat").addEventListener("click", cycleRepeat);
+
+  // the top bar turns to glass once something is behind it
+  const scrolled = () => el.main.classList.toggle("is-scrolled", scroller().scrollTop > 6);
+  el.main.addEventListener("scroll", scrolled, { passive: true });
+  document.addEventListener("scroll", scrolled, { passive: true });
   for (const [sel, get, set, shown] of [
     ["#btn-level", levelWanted, (on) => (setLevelWanted(on), speaker.applyVolume()), isDesktop],
     ["#btn-facts", factsWanted, (on) => (setFactsWanted(on), applyFacts()), factsAvailable],
@@ -1407,11 +1500,11 @@ function bindEvents() {
       b.setAttribute("aria-checked", String(get()));
     });
   }
-  $("#btn-motion").addEventListener("click", () => {
+  el.motion.addEventListener("click", () => {
     setMotion(!motionOn());
     paintMotion();
   });
-  $("#btn-speaker").addEventListener("click", toggleSpeaker);
+  el.speaker.addEventListener("click", toggleSpeaker);
   document.addEventListener("pointerdown", () => speaker.unlock());
   if (isDesktop) {
     for (const [sel, option] of [["#btn-tray", keepInTray], ["#btn-autostart", autostart]]) {
@@ -1442,9 +1535,9 @@ function bindEvents() {
 
   el.scrim.addEventListener("click", closeSheet);
   for (const btn of document.querySelectorAll("[data-close]")) btn.addEventListener("click", closeSheet);
-  for (const sheet of [el.side, el.devices, el.menu]) bindSheetSwipe(sheet);
+  for (const sheet of [el.side, el.devices, el.menu, themes]) bindSheetSwipe(sheet);
 
-  for (const btn of document.querySelectorAll(".segmented button")) {
+  for (const btn of document.querySelectorAll(".side .segmented button")) {
     btn.addEventListener("click", () => showTab(btn.dataset.tab));
   }
   el.list.addEventListener("click", (e) => {
@@ -1462,6 +1555,20 @@ function bindEvents() {
       else if (openSheetEl) closeSheet();
       else closePlayer();
     }
+    if (!el.player.hidden && e.ctrlKey && e.key.toLowerCase() === "b" && wide.matches) {
+      e.preventDefault();
+      toggleSide();
+    }
+    if (!el.player.hidden && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      showPlayer(false);
+      $("#search").focus();
+    }
+    if (!el.player.hidden && e.key.toLowerCase() === "c" && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT/.test(document.activeElement?.tagName)) {
+      closeSheet();
+      if (cinema.isOpen()) cinema.hide();
+      else cinema.show();
+    }
     if (e.code === "Space" && !el.player.hidden && !/INPUT|BUTTON/.test(document.activeElement?.tagName)) {
       e.preventDefault();
       togglePlay();
@@ -1476,6 +1583,7 @@ function bindEvents() {
     }
   });
   wide.addEventListener("change", () => {
+    closeSheet();
     if (wide.matches) {
       if (openSheetEl === el.side) closeSheet();
       if (api) showTab(tab);
