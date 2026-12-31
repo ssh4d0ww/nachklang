@@ -410,11 +410,10 @@ export function createLibrary(ctx) {
         ${view.next ? `<li><button class="more-btn" data-more="detail">Load more</button></li>` : ""}
       </ul>${view.closed ? `<div class="embed" id="embed"></div>` : ""}`;
     if (view.closed) {
-      const box = root.querySelector("#embed");
-      showPlaylist(box, view.uri, (song) => {
-        const inside = song.startsWith("spotify:track:") || song.startsWith("spotify:episode:");
+      showPlaylist(root.querySelector("#embed"), view.id, (song) => {
+        const inside = /^spotify:(track|episode):/.test(song);
         ctx.play({ context_uri: view.uri, ...(inside ? { offset: { uri: song } } : {}) }).then(ctx.played, ctx.handleError);
-      }).catch((e) => box.isConnected && (box.outerHTML = `<p class="list-empty small">${esc(e.message)}</p>`));
+      });
     }
     ctx.highlight();
   }
