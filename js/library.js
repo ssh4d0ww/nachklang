@@ -47,6 +47,9 @@ export function createLibrary(ctx) {
   let chip = ""; // only this kind in the sidebar
   let find = ""; // text in the field above the list
   let sort = store.get("nk.libSort") || "recent";
+  let pins = (store.get("nk.pins") || "").split(",").filter(Boolean); // "kind:id"
+  let cells = store.get("nk.libGrid") !== "no"; // the large view: covers or a list
+  const dead = new Set(); // playlists whose window at Spotify does not answer
   let me = null;
   let searchTimer = null;
   let token = 0;
@@ -155,6 +158,7 @@ export function createLibrary(ctx) {
       return;
     }
     if (view.kind === "dj") return renderDj(view, t);
+    if (view.kind === "library") return renderLibrary(view, t);
     return renderDetail(view, t);
   }
 
@@ -190,11 +194,11 @@ export function createLibrary(ctx) {
 
   const done = (t) => t !== token;
 
-  function entityRow({ open, img, title, sub, round = false, chevron = true }) {
+  function entityRow({ open, img, title, sub, round = false, chevron = true, pinned = false }) {
     const dj = open === `playlist:${DJ}`;
     return `<li><button class="row" data-open="${esc(open)}">
       ${dj ? `<span class="thumb dj-thumb"><i></i></span>` : img ? `<img class="${round ? "round" : ""}" src="${esc(img)}" alt="" loading="lazy">` : `<span class="thumb${round ? " round" : ""}"></span>`}
-      <span class="row-text"><div class="row-title">${esc(title)}</div><div class="row-sub">${esc(sub)}</div></span>
+      <span class="row-text"><div class="row-title">${esc(title)}</div><div class="row-sub">${pinned ? icon("pin", "pin") : ""}${esc(sub)}</div></span>
       ${chevron ? `<span class="row-chev">${icon("chevron")}</span>` : ""}
     </button></li>`;
   }
@@ -221,15 +225,15 @@ export function createLibrary(ctx) {
     entityRow({ open: `album:${al.id}`, img: pickImage(al.images, 120), title: al.name, sub: `${al.album_type === "single" ? "Single" : "Album"} · ${artistNames(al)}` });
   const artistRow = (ar) => entityRow({ open: `artist:${ar.id}`, img: pickImage(ar.images, 120), title: ar.name, sub: "Artist", round: true });
 
-  // all playlists, 50 at a time
-  async function allPlaylists(api) {
-    const first = await api.myPlaylists(0);
+  // everything, 50 at a time
+  async function all(load) {
+    const first = await load(0);
     const items = [...(first.items || [])];
-    for (let page = first, n = 1; page.next && n < 6; n++) {
-      page = await api.myPlaylists(n * 50).catch(() => ({ items: [] }));
+    for (let page = first, n = 1; page.next && n < 8; n++) {
+      page = await load(n * 50).catch(() => ({ items: [] }));
       items.push(...(page.items || []));
     }
-    return items.filter(Boolean);
+    return { ...first, items: items.filter(Boolean) };
   }
 
   async function renderOverview() {
@@ -237,7 +241,7 @@ export function createLibrary(ctx) {
     if (!home) {
       if (!list.children.length) list.innerHTML = `<ul class="track-list">${skeleton(7)}</ul>`;
       const api = ctx.api();
-      const [pl, al, li, sh, ar] = await Promise.allSettled([allPlaylists(api), api.savedAlbums(0), api.savedTracks(0), api.savedShows(), api.top("artists", "medium_term"), getMe()]);
+      const [pl, al, li, sh, ar] = await Promise.allSettled([all(api.myPlaylists).then((r) => r.items), all(api.savedAlbums), api.savedTracks(0), api.savedShows(), api.top("artists", "medium_term"), getMe()]);
       if (t !== listToken) return;
       const val = (r) => (r.status === "fulfilled" ? r.value : null);
       home = {
@@ -261,31 +265,100 @@ export function createLibrary(ctx) {
     const own = (home.playlists || []).map((p) => ({ kind: "playlist", id: p.id, img: pickImage(p.images, 120), title: p.name, by: p.owner?.id === me?.id ? "You" : p.owner?.display_name || "" }));
     const have = new Set(own.map((p) => p.id));
     const more = ctx.links.all().filter((p) => !have.has(p.id)).map((p) => ({ kind: "playlist", id: p.id, img: p.img, title: p.name, by: p.spotify ? "Spotify" : "", extra: true }));
-    const all = [
+    const list = [
       ...own,
       ...more,
       ...(home.albums?.items || []).map((e) => e?.album).filter(Boolean).map((a) => ({ kind: "album", id: a.id, img: pickImage(a.images, 120), title: a.name, by: artistNames(a), single: a.album_type === "single" })).map((x, i) => ({ ...x, added: new Date(home.albums.items[i]?.added_at || 0).getTime() || 0 })),
       ...(home.shows?.items || []).map((e) => e?.show).filter(Boolean).map((p) => ({ kind: "show", id: p.id, img: pickImage(p.images, 120), title: p.name, by: p.publisher || "" })),
       ...(home.artists?.items || []).filter(Boolean).map((a) => ({ kind: "artist", id: a.id, img: pickImage(a.images, 120), title: a.name, by: "" })),
     ];
-    names = new Map(all.map((x) => [`spotify:${x.kind}:${x.id}`, x.title]));
-    return all.map((x) => [x, ctx.lastUse(x)]).sort((a, b) => b[1] - a[1]).map(([x]) => x);
+    names = new Map(list.map((x) => [`spotify:${x.kind}:${x.id}`, x.title]));
+    // pinned, then what was used last, then what fits best
+    return list
+      .map((x) => ({ x: { ...x, pinned: isPinned(x) }, pin: pins.indexOf(`${x.kind}:${x.id}`), used: ctx.lastUse(x), score: ctx.score(x) }))
+      .sort((a, b) => (b.pin >= 0) - (a.pin >= 0) || (a.pin >= 0 && a.pin - b.pin) || b.used - a.used || b.score - a.score)
+      .map(({ x }) => x);
+  }
+
+  const isPinned = ({ kind, id }) => pins.includes(`${kind}:${id}`);
+
+  function pin(item, on) {
+    const key = `${item.kind}:${item.id}`;
+    pins = pins.filter((p) => p !== key);
+    if (on) pins.push(key);
+    store.set("nk.pins", pins.join(","));
+    if (home) renderOverview();
   }
 
   const KINDS = [["playlist", "Playlists"], ["album", "Albums"], ["artist", "Artists"], ["show", "Podcasts"]];
   const KIND = { playlist: "Playlist", album: "Album", artist: "Artist", show: "Podcast" };
 
+  const chipButtons = (items, on) => KINDS.filter(([k]) => items.some((x) => x.kind === k)).map(([k, l]) => `<button data-chip="${k}" aria-pressed="${k === on}">${l}</button>`).join("");
+
+  // every word has to appear somewhere
+  const matcher = (text) => {
+    const words = text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").split(/\s+/).filter(Boolean);
+    return (...fields) => {
+      const all = fields.join(" ").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+      return words.every((w) => all.includes(w));
+    };
+  };
+
+  function arrange(items, how) {
+    const fits = matcher(how.find);
+    items = items.filter((x) => (!how.chip || x.kind === how.chip) && fits(x.title, x.by));
+    if (how.sort === "name") items.sort((a, b) => a.title.localeCompare(b.title));
+    if (how.sort === "by") items.sort((a, b) => (a.by || "\uffff").localeCompare(b.by || "\uffff") || a.title.localeCompare(b.title));
+    return items;
+  }
+
+  // the whole library as a page
+  async function renderLibrary(view, t) {
+    if (!home) {
+      root.innerHTML = `${backBar()}<ul class="track-list">${skeleton(8)}</ul>`;
+      await renderOverview();
+      if (done(t) || !home) return;
+    }
+    const everything = entries();
+    root.innerHTML = `${backBar()}<div class="lib-page">
+      <header class="lib-head"><h2>Your Library</h2><span id="lib-count"></span>
+        <button class="icon-btn" data-action="cells" aria-label="${cells ? "Show as list" : "Show covers"}">${icon(cells ? "queue" : "grid")}</button></header>
+      <div class="lib-bar">
+        <label class="search"><i>${icon("search")}</i><input id="lib-all" type="search" placeholder="Search your library" value="${esc(view.find)}" autocomplete="off" spellcheck="false" aria-label="Search your library"></label>
+        <div class="segmented" id="lib-order" role="group" aria-label="Sort by">${[["recent", "Recents"], ["name", "Name"], ["by", "Creator"]].map(([k, l]) => `<button data-order="${k}" aria-pressed="${view.sort === k}">${l}</button>`).join("")}</div>
+      </div>
+      <div class="lib-chips">${chipButtons(everything, view.chip)}</div>
+      <div id="lib-cells"></div></div>`;
+    glide(root.querySelector("#lib-order"), "order");
+    paintLibrary(view, everything);
+  }
+
+  function paintLibrary(view, everything = entries()) {
+    const items = arrange(everything, view);
+    const box = root.querySelector("#lib-cells");
+    if (!box) return;
+    root.querySelector("#lib-count").textContent = items.length;
+    const sub = (x) => [x.single ? "Single" : KIND[x.kind], x.by].filter(Boolean).join(" · ");
+    box.className = cells ? "lib-grid" : "";
+    box.innerHTML = !items.length
+      ? `<p class="list-empty">${view.find ? `Nothing called “${esc(view.find)}”.` : "Nothing here yet."}</p>`
+      : cells
+        ? items.map((x) => `<button class="tile${x.kind === "artist" ? " is-round" : ""}" data-open="${x.kind}:${esc(x.id)}"${x.img ? ` data-img="${esc(x.img)}"` : ""}>${x.id === DJ ? `<span class="thumb dj-thumb"><i></i></span>` : x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}<span class="row-title">${x.pinned ? icon("pin", "pin") : ""}${esc(x.title)}</span><span class="row-sub">${esc(sub(x))}</span></button>`).join("")
+        : `<ul class="track-list">${items.map((x) => entityRow({ open: `${x.kind}:${x.id}`, img: x.img, title: x.title, round: x.kind === "artist", pinned: x.pinned, chevron: false, sub: sub(x) })).join("")}</ul>`;
+    if (cells) ctx.tint(box);
+  }
+
+  function openLibrary() {
+    if (top()?.kind !== "library") push({ kind: "library", title: "Library", find: "", sort, chip });
+  }
+
   function renderList() {
     if (!home) return;
-    let items = entries();
-    const chips = document.querySelector("#lib-chips");
-    const kinds = KINDS.filter(([k]) => items.some((x) => x.kind === k));
-    if (chip && !kinds.some(([k]) => k === chip)) chip = "";
-    chips.innerHTML = kinds.map(([k, l]) => `<button data-chip="${k}" aria-pressed="${k === chip}">${l}</button>`).join("");
-    const q = find.toLowerCase();
-    items = items.filter((x) => (!chip || x.kind === chip) && (!q || `${x.title} ${x.by}`.toLowerCase().includes(q)));
-    if (sort === "name") items.sort((a, b) => a.title.localeCompare(b.title));
-    if (sort === "by") items.sort((a, b) => (a.by || "\uffff").localeCompare(b.by || "\uffff") || a.title.localeCompare(b.title));
+    const everything = entries();
+    if (chip && !everything.some((x) => x.kind === chip)) chip = "";
+    document.querySelector("#lib-chips").innerHTML = chipButtons(everything, chip);
+    const q = find;
+    const items = arrange(everything, { chip, find, sort });
     // login from before the update: no permission for private playlists
     const reconnect = ctx.needsReconnect?.()
       ? `<li><button class="row" data-action="reconnect">
@@ -294,7 +367,7 @@ export function createLibrary(ctx) {
         </button></li>`
       : "";
     const error = !home.playlists && home.playlistError ? `<li class="list-empty small">Playlists could not be loaded: ${esc(home.playlistError)}</li>` : "";
-    const rows = items.map((x) => entityRow({ open: `${x.kind}:${x.id}`, img: x.img, title: x.title, round: x.kind === "artist", chevron: false, sub: [x.single ? "Single" : KIND[x.kind], x.by].filter(Boolean).join(" · ") }));
+    const rows = items.map((x) => entityRow({ open: `${x.kind}:${x.id}`, img: x.img, title: x.title, round: x.kind === "artist", pinned: x.pinned, chevron: false, sub: [x.single ? "Single" : KIND[x.kind], x.by].filter(Boolean).join(" · ") }));
     list.innerHTML = `<ul class="track-list">${reconnect}${error}${rows.join("") || `<li class="list-empty small">${q ? `Nothing called “${esc(find)}”.` : "Nothing here yet."}</li>`}</ul>`;
     ctx.highlight();
   }
@@ -387,11 +460,9 @@ export function createLibrary(ctx) {
       await landed(); // don't replace the cover while it is still flying
       if (done(t)) return;
     }
-    const list = view.kind === "artist"
-      ? `<li class="list-label">Albums &amp; singles</li>${view.albums.length ? view.albums.map(albumRow).join("") : `<li class="list-empty small">No albums found.</li>`}`
-      : view.tracks.length
-        ? view.tracks.map((x, i) => trackRow(x, i, { number: view.kind === "album" })).join("")
-        : view.notice || view.closed ? "" : `<li class="list-empty small">Nothing in here yet.</li>`;
+    const item = { kind: view.kind, id: view.id };
+    const canPin = ["playlist", "album", "artist", "show"].includes(view.kind);
+    const canSearch = view.kind !== "artist" && !view.closed && (view.tracks.length > 7 || view.next);
     root.innerHTML = `${backBar()}
       <div class="detail-head">
         ${detailCover(view, view.image)}
@@ -405,18 +476,98 @@ export function createLibrary(ctx) {
         <button class="btn-pill primary" data-action="play">${icon("play")}<span>Play</span></button>
         <button class="btn-pill" data-action="shuffle">${icon("shuffle")}<span>Shuffle</span></button>
         ${view.kind === "playlist" && view.foreign ? `<button class="btn-pill" data-action="keep" aria-pressed="${!!ctx.links.get(view.id)?.kept}">${ctx.links.get(view.id)?.kept ? "Remove from library" : `${icon("plus")}<span>Add to library</span>`}</button>` : ""}
+        ${canPin ? `<button class="icon-btn pin-btn" data-action="pin" aria-pressed="${isPinned(item)}" aria-label="${isPinned(item) ? "Unpin" : "Pin to the top"}">${icon("pin")}</button>` : ""}
+        ${canSearch ? `<label class="search detail-search"><i>${icon("search")}</i><input id="in-list" type="search" placeholder="Search in ${esc(view.kind === "show" ? "episodes" : view.label.toLowerCase())}" value="${esc(view.find || "")}" autocomplete="off" spellcheck="false" aria-label="Search in this list"><span id="in-count"></span></label>` : ""}
       </div>
       ${view.notice ? `<p class="notice">${esc(view.notice)}</p>` : ""}
-      <ul class="track-list">${list}
-        ${view.next ? `<li><button class="more-btn" data-more="detail">Load more</button></li>` : ""}
-      </ul>${view.closed ? `<div class="embed" id="embed"></div>` : ""}`;
-    if (view.closed) {
-      showPlaylist(root.querySelector("#embed"), view.id, (song) => {
-        const inside = /^spotify:(track|episode):/.test(song);
-        ctx.play({ context_uri: view.uri, ...(inside ? { offset: { uri: song } } : {}) }).then(ctx.played, ctx.handleError);
-      });
-    }
+      <ul class="track-list" id="songs"></ul>${view.closed ? `<div class="embed" id="embed"></div>` : ""}`;
+    paintSongs(view);
+    if (view.closed) renderClosed(view);
     ctx.highlight();
+  }
+
+  // the songs of the open view, all or only what fits the search
+  function paintSongs(view) {
+    const box = root.querySelector("#songs");
+    if (!box) return;
+    if (view.kind === "artist") {
+      box.innerHTML = `<li class="list-label">Albums &amp; singles</li>${view.albums.length ? view.albums.map(albumRow).join("") : `<li class="list-empty small">No albums found.</li>`}`;
+      return;
+    }
+    const fits = view.find ? matcher(view.find) : null;
+    const rows = [];
+    let found = 0;
+    view.tracks.forEach((x, i) => {
+      if (fits && !fits(x.name, artistNames(x), x.album?.name || "")) return;
+      if (++found <= 400 || !fits) rows.push(trackRow(x, i, { number: view.kind === "album" }));
+    });
+    const nothing = view.find ? (view.next ? "" : `<li class="list-empty small">No song fits “${esc(view.find)}”.</li>`) : view.notice || view.closed ? "" : `<li class="list-empty small">Nothing in here yet.</li>`;
+    box.innerHTML = (rows.join("") || nothing) + (view.next && !fits ? `<li><button class="more-btn" data-more="detail">Load more</button></li>` : "");
+    const count = root.querySelector("#in-count");
+    if (count) count.textContent = !fits ? "" : view.next ? `${found} · ${view.tracks.length} of ${view.total || "…"}` : String(found);
+    const more = box.querySelector(".more-btn");
+    if (more) atEnd.observe(more);
+    ctx.highlight();
+  }
+
+  // the next songs load by themselves before you reach the end
+  const atEnd = new IntersectionObserver(
+    (seen) => {
+      for (const { target, isIntersecting } of seen) {
+        if (!isIntersecting) continue;
+        atEnd.unobserve(target);
+        if (target.isConnected && !target.disabled) target.click();
+      }
+    },
+    { rootMargin: "900px" }
+  );
+
+  // searching needs all songs, not only the first ones
+  async function loadRest(view) {
+    if (view.filling) return;
+    view.filling = true;
+    try {
+      while (view.next && view.find && top() === view) {
+        await loadMore(view);
+        await new Promise((r) => setTimeout(r, 60));
+      }
+    } finally {
+      view.filling = false;
+    }
+  }
+
+  // A playlist by Spotify: its own window shows the songs. If that stays
+  // empty, the queue tells at least what is coming while it plays.
+  function renderClosed(view) {
+    const box = root.querySelector("#embed");
+    const play = (song) => {
+      const inside = /^spotify:(track|episode):/.test(song);
+      ctx.play({ context_uri: view.uri, ...(inside ? { offset: { uri: song } } : {}) }).then(ctx.played, ctx.handleError);
+    };
+    const live = () => {
+      box.remove();
+      view.live = true;
+      refreshLive();
+    };
+    if (dead.has(view.id)) return live();
+    showPlaylist(box, view.id, play, () => {
+      dead.add(view.id);
+      if (box.isConnected) live();
+    });
+  }
+
+  async function refreshLive() {
+    const view = top();
+    if (!view?.live || view.kind !== "playlist") return;
+    view.tracks = await ctx.songsOf(view.uri);
+    if (top() !== view || !root.querySelector("#songs")) return;
+    let note = root.querySelector(".notice");
+    if (!note) {
+      note = Object.assign(document.createElement("p"), { className: "notice" });
+      root.querySelector("#songs").before(note);
+    }
+    note.textContent = view.tracks.length ? "Spotify does not show the whole list of this mix to other apps. These are the songs Nachklang has seen so far, it gets longer while the mix plays." : "Spotify does not show the list of this mix to other apps. Press play, then the next songs appear here.";
+    paintSongs(view);
   }
 
   function detailCover(view, image) {
@@ -507,22 +658,31 @@ export function createLibrary(ctx) {
     return null;
   }
 
-  async function loadMore() {
+  async function loadMore(view = top()) {
     const api = ctx.api();
     try {
-      const view = top();
       const res = view.kind === "liked" ? await api.savedTracks(view.offset)
         : view.kind === "album" ? await api.albumTracks(view.id, view.offset)
         : view.kind === "show" ? await api.showEpisodes(view.id, view.offset)
         : await api.playlistItems(view.id, view.offset);
       const more = (res.items || []).map((e) => (view.kind === "album" ? { ...e, album: { images: view.tracks[0]?.album?.images } } : view.kind === "show" ? { ...e, type: "episode", show: view.tracks[0]?.show } : entryTrack(e))).filter(Boolean);
+      const from = view.tracks.length;
       view.tracks = [...view.tracks, ...more];
       view.offset += 50;
       view.next = !!res.next;
-      const scroll = ctx.scroller().scrollTop;
-      render();
-      ctx.scroller().scrollTop = scroll;
+      if (top() !== view) return;
+      const last = root.querySelector("#songs .more-btn")?.parentElement;
+      if (view.find || !last) return paintSongs(view);
+      // only add the new ones, so that nothing jumps
+      last.insertAdjacentHTML("beforebegin", more.map((x, i) => trackRow(x, from + i, { number: view.kind === "album" })).join(""));
+      if (view.next) {
+        last.firstElementChild.disabled = false;
+        atEnd.observe(last.firstElementChild);
+      } else last.remove();
+      ctx.highlight();
     } catch (e) {
+      view.next = false;
+      if (top() === view) paintSongs(view);
       ctx.handleError(e);
     }
   }
@@ -612,6 +772,28 @@ export function createLibrary(ctx) {
       else await ctx.links.add(id);
       ctx.toast(ctx.links.get(id) ? "Added to your library here" : "Removed");
       render();
+    } else if (t.dataset.action === "pin") {
+      const view = top();
+      const on = !isPinned(view);
+      pin({ kind: view.kind, id: view.id }, on);
+      t.setAttribute("aria-pressed", String(on));
+      t.setAttribute("aria-label", on ? "Unpin" : "Pin to the top");
+      ctx.toast(on ? "Pinned to the top" : "No longer pinned");
+    } else if (t.dataset.action === "cells") {
+      cells = !cells;
+      store.set("nk.libGrid", cells ? "yes" : "no");
+      render();
+    } else if (t.dataset.order) {
+      const view = top();
+      view.sort = t.dataset.order;
+      for (const b of root.querySelectorAll("[data-order]")) b.setAttribute("aria-pressed", String(b === t));
+      glide(root.querySelector("#lib-order"), "order");
+      paintLibrary(view);
+    } else if (t.dataset.chip) {
+      const view = top();
+      view.chip = view.chip === t.dataset.chip ? "" : t.dataset.chip;
+      for (const b of root.querySelectorAll("[data-chip]")) b.setAttribute("aria-pressed", String(b.dataset.chip === view.chip));
+      paintLibrary(view);
     } else if (t.dataset.action === "play") {
       playFrom(top(), null);
     } else if (t.dataset.action === "shuffle") {
@@ -621,6 +803,17 @@ export function createLibrary(ctx) {
       loadMore();
     }
   };
+  root.addEventListener("input", (e) => {
+    const view = top();
+    if (e.target.id === "lib-all") {
+      view.find = e.target.value.trim();
+      paintLibrary(view);
+    } else if (e.target.id === "in-list") {
+      view.find = e.target.value.trim();
+      paintSongs(view);
+      if (view.find) loadRest(view);
+    }
+  });
   list.addEventListener("click", onClick);
   root.addEventListener("click", onClick);
 
@@ -686,6 +879,17 @@ export function createLibrary(ctx) {
     refreshDj: () => top()?.kind === "dj" && renderDj(top(), ++token),
     back: () => stack.length && back(),
     redraw: () => home && renderOverview(),
+    openLibrary,
+    refreshLive,
+    pin,
+    isPinned,
+    // Ctrl F: the field of the open page
+    focusSearch: () => {
+      const field = root.querySelector("#in-list, #lib-all");
+      field?.focus();
+      field?.select();
+      return !!field;
+    },
     owned: () => home?.playlists && new Set(home.playlists.map((p) => p.id)),
     setFind: (text) => ((find = text.trim()), renderList()),
     getSort: () => sort,

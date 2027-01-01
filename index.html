@@ -74,7 +74,7 @@
             <button class="nav-row" data-nav="theme"><i data-icon="palette"></i><span>Themes</span></button>
           </nav>
           <div class="side-head">
-            <button class="side-title" data-tab="library"><i data-icon="library"></i><span id="side-title">Library</span></button>
+            <button class="side-title" id="lib-open" aria-label="Open your library"><i data-icon="library"></i><span id="side-title">Library</span></button>
             <div class="side-tools">
               <button class="icon-btn" id="lib-find" aria-label="Search your library" aria-expanded="false"><i data-icon="search"></i></button>
               <button class="icon-btn" id="lib-sort" aria-label="Sort"><i data-icon="sort"></i></button>
@@ -337,6 +337,17 @@
     <p class="fine sheet-note">Device missing? Spotify is probably asleep there. <a class="link-btn" href="spotify:">Open Spotify</a> and it will show up here.</p>
   </section>
 
+  <section class="sheet panel" id="sheet-item" aria-label="Options">
+    <div class="sheet-grip"></div>
+    <div class="side-head"><h3 id="item-title"></h3><button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button></div>
+    <div class="menu-rows">
+      <button class="menu-row" data-item="play"><i data-icon="play"></i><span>Play</span></button>
+      <button class="menu-row" data-item="shuffle"><i data-icon="shuffle"></i><span>Shuffle</span></button>
+      <button class="menu-row" data-item="pin"><i data-icon="pin"></i><span id="item-pin">Pin to the top</span></button>
+      <button class="menu-row" data-item="copy"><i data-icon="link"></i><span>Copy link</span></button>
+    </div>
+  </section>
+
   <section class="sheet panel" id="sheet-sort" aria-label="Sort your library">
     <div class="sheet-grip"></div>
     <div class="side-head"><h3>Sort by</h3><button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button></div>
@@ -389,6 +400,7 @@
       <div class="set-box">
         <button class="set-row" id="btn-speaker" role="switch" aria-checked="false" hidden><span class="set-icon" style="--h:150"><i data-icon="speaker"></i></span><span class="set-text">Play on this device<small id="speaker-status">Off</small></span><span class="switch"></span></button>
         <button class="set-row" id="btn-level" role="switch" aria-checked="true" hidden><span class="set-icon" style="--h:205"><i data-icon="volume"></i></span><span class="set-text">Even out loudness<small>Turns loud songs down, like Spotify does</small></span><span class="switch"></span></button>
+        <div class="set-row set-static"><span class="set-icon" style="--h:45"><i data-icon="dice"></i></span><span class="set-text">Surprise me<small>It also learns from what you skip, finish and like</small></span><div class="segmented" id="surprise-style" role="group" aria-label="Surprise me"><button data-style="close">Close</button><button data-style="balanced">Balanced</button><button data-style="bold">Bold</button></div></div>
         <button class="set-row" id="btn-radio" role="switch" aria-checked="true"><span class="set-icon" style="--h:270"><i data-icon="radio"></i></span><span class="set-text">Keep the music going<small>Plays similar songs when nothing else is up next</small></span><span class="switch"></span></button>
         <button class="set-row" id="btn-facts" role="switch" aria-checked="true" hidden><span class="set-icon" style="--h:350"><i data-icon="pulse"></i></span><span class="set-text">Look up tempo and loudness<small>Asks ReccoBeats, a free music database</small></span><span class="switch"></span></button>
       </div>

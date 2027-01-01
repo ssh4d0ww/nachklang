@@ -108,11 +108,11 @@ export function createHome(ctx) {
     }
   }
 
-  function card({ kind, id = "", img, title, sub }) {
+  function card({ kind, id = "", img, title, sub, pinned }) {
     return `<div class="card" data-kind="${kind}" data-id="${esc(id)}"${img ? ` data-img="${esc(img)}"` : ""}>
       <button class="card-open">
         ${id === DJ ? `<span class="thumb dj-thumb"><i></i></span>` : img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="thumb${kind === "liked" ? " liked-thumb" : ""}">${kind === "liked" ? icon("heartFilled") : ""}</span>`}
-        <span class="row-text"><span class="row-title">${esc(title)}</span><span class="row-sub">${esc(sub)}</span></span>
+        <span class="row-text"><span class="row-title">${esc(title)}</span><span class="row-sub">${pinned ? icon("pin", "pin") : ""}${esc(sub)}</span></span>
       </button>
       <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
       <button class="card-play" aria-label="Play ${esc(title)}"><span class="card-ic-play">${icon("play")}</span><span class="card-ic-pause">${icon("pause")}</span></button>
@@ -126,7 +126,7 @@ export function createHome(ctx) {
   // score: how much something matters right now (js/taste.js)
   function setLibrary({ items, likedTotal, artists, score }) {
     const rank = new Map(items.map((x) => [x, score(x)]));
-    items = [...items].sort((a, b) => rank.get(b) - rank.get(a));
+    items = [...items].sort((a, b) => !!b.pinned - !!a.pinned || (a.pinned ? 0 : rank.get(b) - rank.get(a)));
     library = [{ kind: "liked", title: "Liked Songs", sub: `${likedTotal} songs` }, ...items.filter((x) => x.kind !== "artist").map((x) => ({ ...x, sub: x.by || (x.kind === "show" ? "Podcast" : "Playlist") }))];
     const has = (k) => k === "all" || library.some((x) => x.kind === k);
     if (!has(filter)) filter = "all";
@@ -267,5 +267,5 @@ export function createHome(ctx) {
   }
 
   greet();
-  return { cardCover, greet, setName, setState, setLibrary, setRecent, setMixes, setNews, setLoved, setStrip, reset };
+  return { tint, cardCover, greet, setName, setState, setLibrary, setRecent, setMixes, setNews, setLoved, setStrip, reset };
 }

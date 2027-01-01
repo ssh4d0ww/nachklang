@@ -20,7 +20,7 @@ import { glide, growPanel, setupTips, shrinkPanel } from "./ui.js";
 import { createEcho } from "./echo.js";
 import { createLooks } from "./looks.js";
 import { createLinks, DJ_URI, parseLink, parseLinks } from "./links.js";
-import { createTaste } from "./taste.js";
+import { createTaste, surpriseStyle } from "./taste.js";
 import { createRadio, radioWanted, setRadioWanted } from "./radio.js";
 import { setupScroll } from "./scroll.js";
 import { applyMotion, FLIP_MS, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
@@ -135,6 +135,9 @@ const library = createLibrary({
   togglePlay: () => togglePlay(),
   settle: () => settle([500, 1500, 3000]),
   lastUse: (x) => (api.kind === "demo" ? 0 : taste.lastUse(x)),
+  score: (x) => (api.kind === "demo" ? 0 : taste.score(x)),
+  tint: (box) => home.tint(box),
+  songsOf: (uri) => songsOf(uri),
   mix: (artist) => taste.mix(artist),
   artist: (id) => stars.find((a) => a.id === id) || { id, name: "" },
   viewChanged: (open, can) => {
@@ -428,7 +431,7 @@ function slimItem(item) {
     name: item.name,
     duration_ms: item.duration_ms,
     explicit: item.explicit,
-    artists: (item.artists || []).map((a) => ({ name: a.name })),
+    artists: (item.artists || []).map((a) => ({ id: a.id, name: a.name })),
     album: item.album ? { name: item.album.name, images: img(item.album.images) } : undefined,
     images: item.images ? img(item.images) : undefined,
     show: item.show ? { name: item.show.name, images: img(item.show.images) } : undefined,
@@ -530,12 +533,15 @@ async function refresh() {
 function applyState(next) {
   const before = state;
   const prevId = state?.id;
+  const heard = currentPosition();
   state = next;
   fetchedAt = performance.now();
   render();
   if (state?.id && state.id !== prevId) {
     remember(before);
+    learnFrom(before, heard);
     onTrackChange();
+    library.refreshLive();
   }
   followDj();
   if (!state?.id && prevId) {
@@ -843,6 +849,7 @@ function keepGoing() {
   if (!plan?.list.length || plan.sent || plan.id !== state?.id || !state.playing || state.repeat !== "off") return;
   if (!radioWanted() || onDj() || state.duration - currentPosition() > 12000) return;
   plan.sent = true;
+  judge(plan.list[0]);
   api.addToQueue(plan.list[0].uri, deviceId()).then(() => {
     upcoming = plan.list[0].name ? [plan.list[0]] : [];
   }, () => {});
@@ -858,7 +865,8 @@ async function playSong(track) {
     applyState({ ...state, ...normalize({ item: track, is_playing: true, device: state.device, shuffle_state: state.shuffle, repeat_state: state.repeat }) });
   }
   try {
-    const more = track.id ? await Promise.race([radio.similar(track), new Promise((r) => setTimeout(r, 900, []))]) : [];
+    const more = track.id ? await Promise.race([radio.similar(track), new Promise((r) => setTimeout(r, 1300, []))]) : [];
+    more.forEach(judge);
     await playBody({ uris: [track.uri, ...more.map((t) => t.uri)] });
     quietUntil = Date.now() + 850; // Spotify needs a moment, until then it reports the old song
   } catch (e) {
@@ -1190,6 +1198,7 @@ async function toggleLike() {
   try {
     await (saved ? api.unsave(uri) : api.save(uri));
     toast(saved ? "Removed from Liked Songs" : "Added to Liked Songs");
+    if (!saved && state?.item) taste.learn(state.item, 2);
   } catch (e) {
     el.like.setAttribute("aria-pressed", String(saved));
     handleError(e);
@@ -1536,6 +1545,18 @@ async function loadLoved() {
 // One song that fits you, then similar ones follow (js/radio.js)
 let surprising = false;
 
+// Songs that Nachklang chose itself: skipping one soon, hearing it to the end
+// or liking it says something about the artists
+const offered = new Map(); // id -> true until it has been judged
+const judge = (track) => track?.id && offered.set(track.id, true);
+
+function learnFrom(before, heard) {
+  if (!before?.item || !offered.delete(before.id) || before.duration < 30000) return;
+  const part = heard / before.duration;
+  if (part < 0.3) taste.learn(before.item, heard < 15000 ? -1.5 : -0.8);
+  else if (part > 0.75) taste.learn(before.item, 0.6);
+}
+
 async function surprise(button) {
   if (surprising) return;
   surprising = true;
@@ -1545,7 +1566,10 @@ async function surprise(button) {
     if (!found) return toast("Listen to a few songs first, then I can surprise you.");
     toast(found.isNew ? `New for you: ${found.track.name}` : `One of your favorites: ${found.track.name}`, 3200);
     rings(button);
+    judge(found.track);
     await playSong(found.track);
+    // the next one is chosen now, and what follows it is looked up in advance
+    setTimeout(() => taste.peek().then((n) => n && radio.similar(n.track)).catch(() => {}), 2500);
   } catch (e) {
     handleError(e);
   } finally {
@@ -1563,6 +1587,33 @@ function learnLinks() {
   if (own && history.length) links.learn(history, own);
 }
 
+// Songs of a playlist that Spotify keeps closed: what was heard from it, what is
+// on and what the queue says comes next. Remembered until tomorrow.
+const MIXES = "nk.mixSongs"; // { uri: { day, songs } }
+let mixSongs = null;
+
+async function songsOf(uri) {
+  const day = new Date().toDateString();
+  try {
+    mixSongs ??= JSON.parse(store.get(MIXES) || "{}") || {};
+  } catch {
+    mixSongs = {};
+  }
+  if (mixSongs[uri]?.day !== day) mixSongs[uri] = { day, songs: history.filter((h) => h.context?.uri === uri && h.track && new Date(h.played_at).toDateString() === day).map((h) => h.track).reverse() };
+  const mix = mixSongs[uri];
+  if (state?.contextUri === uri && !state.inactive) {
+    const q = await api.queue().catch(() => null);
+    const next = [q?.currently_playing, ...(q?.queue || [])].filter((t) => t?.uri);
+    // with little left, the queue repeats itself or goes on with something else
+    for (const t of next) if (!mix.songs.some((s) => s.uri === t.uri)) mix.songs.push(slimItem(t));
+    if (api.kind === "spotify") {
+      const keep = Object.entries(mixSongs).filter(([, m]) => m.day === day).slice(-8);
+      store.set(MIXES, JSON.stringify(Object.fromEntries(keep)));
+    }
+  }
+  return mix.songs;
+}
+
 // Once per login, when the library and the history are here: find out what fits
 // (js/taste.js). In the background and slowly, Spotify limits the questions.
 let tasteFor = null;
@@ -1574,7 +1625,8 @@ async function learnTaste(playlists) {
     await new Promise((r) => setTimeout(r, 1500));
     if (api !== from) return;
     await taste.prepare();
-    await taste.scan(playlists, () => api === from && library.redraw());
+    const who = (await api.me().catch(() => null))?.id;
+    await taste.scan(playlists, who, () => api === from && library.redraw());
     const albums = await taste.releases();
     if (api === from) home.setNews(albums || []);
   } catch (e) {
@@ -1632,7 +1684,16 @@ function showTab(name) {
 // a second click brings the library back
 const toggleTab = (name) => showTab(tab === name && wide.matches ? "library" : name);
 
+const options = () => $("#sheet-item");
+
 function bindSide() {
+  // the title opens the whole library; from another tab it first comes back
+  $("#lib-open").addEventListener("click", () => {
+    if (tab !== "library") showTab("library");
+    closeSheet();
+    showPlayer(false);
+    library.openLibrary();
+  });
   for (const b of el.side.querySelectorAll("[data-tab]")) b.addEventListener("click", () => toggleTab(b.dataset.tab));
   const go = {
     search: () => {
@@ -1683,6 +1744,29 @@ function bindSide() {
     library.setSort(how);
     paintSort();
     closeSheet();
+  });
+
+  // right click (or a long press) on a playlist, album, artist or podcast
+  const options = $("#sheet-item");
+  let item = null;
+  document.addEventListener("contextmenu", (e) => {
+    const node = e.target.closest("[data-open], [data-kind][data-id]");
+    const [kind, id] = node?.dataset.open?.split(":") || [node?.dataset.kind, node?.dataset.id];
+    if (!id || !["playlist", "album", "artist", "show"].includes(kind)) return;
+    e.preventDefault();
+    item = { kind, id };
+    $("#item-title").textContent = node.querySelector(".row-title")?.textContent || "";
+    $("#item-pin").textContent = library.isPinned(item) ? "Unpin" : "Pin to the top";
+    options.querySelector('[data-item="shuffle"]').hidden = kind === "show" || kind === "artist";
+    openSheet(options, node);
+  });
+  options.addEventListener("click", async (e) => {
+    const what = e.target.closest("[data-item]")?.dataset.item;
+    if (!what || !item) return;
+    closeSheet();
+    if (what === "play" || what === "shuffle") library.playEntity(item.kind, item.id, what === "shuffle");
+    if (what === "pin") library.pin(item, !library.isPinned(item));
+    if (what === "copy") navigator.clipboard.writeText(`https://open.spotify.com/${item.kind}/${item.id}`).then(() => toast("Link copied"), () => toast("The link could not be copied."));
   });
 
   $("#lib-add").addEventListener("click", (e) => {
@@ -1994,6 +2078,18 @@ function bindEvents() {
       b.setAttribute("aria-checked", String(get()));
     });
   }
+  const styles = $("#surprise-style");
+  const paintStyle = () => {
+    for (const b of styles.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.style === surpriseStyle()));
+    glide(styles, "surprise");
+  };
+  styles.addEventListener("click", (e) => {
+    const style = e.target.closest("[data-style]")?.dataset.style;
+    if (!style) return;
+    taste.setStyle(style);
+    paintStyle();
+  });
+  paintStyle();
   el.motion.addEventListener("click", () => {
     setMotion(!motionOn());
     paintMotion();
@@ -2029,7 +2125,7 @@ function bindEvents() {
 
   el.scrim.addEventListener("click", closeSheet);
   for (const btn of document.querySelectorAll("[data-close]")) btn.addEventListener("click", closeSheet);
-  for (const sheet of [el.side, el.devices, el.menu, themes, $("#sheet-looks"), $("#sheet-sort"), $("#sheet-add")]) bindSheetSwipe(sheet);
+  for (const sheet of [el.side, el.devices, el.menu, themes, $("#sheet-looks"), $("#sheet-sort"), $("#sheet-add"), options()]) bindSheetSwipe(sheet);
 
   el.list.addEventListener("click", (e) => {
     const row = e.target.closest("button[data-recent]");
@@ -2050,6 +2146,7 @@ function bindEvents() {
       e.preventDefault();
       toggleSide();
     }
+    if (!el.player.hidden && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && !el.page.hidden && !el.player.classList.contains("np-open") && library.focusSearch()) e.preventDefault();
     if (!el.player.hidden && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       showPlayer(false);

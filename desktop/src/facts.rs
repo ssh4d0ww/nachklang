@@ -17,6 +17,8 @@ pub struct Facts {
     key: Option<i32>,
     /// 1 is major, 0 is minor
     mode: Option<i32>,
+    /// energy, danceability, acousticness, instrumentalness, valence: 0 to 1
+    sound: Option<[f64; 5]>,
 }
 
 #[derive(Deserialize)]
@@ -25,12 +27,17 @@ struct List<T> {
     content: Vec<T>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct Feature {
     tempo: Option<f64>,
     loudness: Option<f64>,
     key: Option<i32>,
     mode: Option<i32>,
+    energy: Option<f64>,
+    danceability: Option<f64>,
+    acousticness: Option<f64>,
+    instrumentalness: Option<f64>,
+    valence: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -67,8 +74,12 @@ fn or_error<T: Default>(answers: Vec<Result<T, String>>) -> Result<Vec<T>, Strin
     Ok(answers.into_iter().map(Result::unwrap_or_default).collect())
 }
 
+fn sound(f: &Feature) -> Option<[f64; 5]> {
+    Some([f.energy?, f.danceability?, f.acousticness?, f.instrumentalness?, f.valence?])
+}
+
 fn facts(f: &Feature) -> Facts {
-    Facts { bpm: f.tempo.filter(|b| (40.0..=260.0).contains(b)), loudness: f.loudness.filter(|l| (-40.0..0.0).contains(l)), key: f.key.filter(|k| (0..12).contains(k)), mode: f.mode }
+    Facts { bpm: f.tempo.filter(|b| (40.0..=260.0).contains(b)), loudness: f.loudness.filter(|l| (-40.0..0.0).contains(l)), key: f.key.filter(|k| (0..12).contains(k)), mode: f.mode, sound: sound(f) }
 }
 
 /// One answer per id; unknown values are null.
@@ -125,7 +136,7 @@ mod tests {
 
     #[test]
     fn drops_impossible_values() {
-        assert_eq!(facts(&Feature { tempo: Some(0.0), loudness: Some(-7.5), key: Some(-1), mode: Some(1) }), Facts { bpm: None, loudness: Some(-7.5), key: None, mode: Some(1) });
+        assert_eq!(facts(&Feature { tempo: Some(0.0), loudness: Some(-7.5), key: Some(-1), mode: Some(1), ..Default::default() }), Facts { bpm: None, loudness: Some(-7.5), key: None, mode: Some(1), sound: None });
     }
 
     #[test]

@@ -5,8 +5,9 @@
 // which is not allowed here, so the few messages are handled directly.
 const HOST = "https://open.spotify.com";
 
-// fills the box; picked(uri) is called for every song that is clicked
-export function showPlaylist(box, id, picked) {
+// fills the box; picked(uri) is called for every song that is clicked, failed()
+// if the window stays empty. For personal mixes Spotify often does not answer.
+export function showPlaylist(box, id, picked, failed = () => {}) {
   const frame = document.createElement("iframe");
   frame.src = `${HOST}/embed/playlist/${id}?theme=0`;
   frame.title = "Songs in this playlist";
@@ -21,7 +22,11 @@ export function showPlaylist(box, id, picked) {
     if (!frame.isConnected) return window.removeEventListener("message", listen);
     if (e.source !== frame.contentWindow || e.origin !== HOST) return;
     const { type, payload } = e.data || {};
-    if (type === "ready") return send("load_complete_ack");
+    if (type === "ready") {
+      clearTimeout(patience);
+      box.classList.add("is-ready");
+      return send("load_complete_ack");
+    }
     if (type !== "playback_started" && type !== "playback_update") return;
     const song = payload?.playingURI;
     if (!song || payload.isPaused) return;
@@ -33,6 +38,17 @@ export function showPlaylist(box, id, picked) {
     picked(song);
   }
 
+  let tries = 0;
+  let patience = null;
+  const wait = () => {
+    patience = setTimeout(() => {
+      if (!frame.isConnected) return;
+      if (++tries > 1) return failed();
+      frame.src += "&again=1";
+      wait();
+    }, 9000);
+  };
+  wait();
   box.replaceChildren(frame);
   window.addEventListener("message", listen);
 }
