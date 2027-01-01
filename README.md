@@ -28,10 +28,11 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 - **Player bar:** always at hand; click the track to open the full player
 - **Player:** large cover, play/pause, previous/next, seek by dragging, shuffle, repeat (off / all / one), volume
 - **Motion:** covers fly between cards, playlists and the player, titles come into focus letter by letter, buttons spring back. Follows the system setting for reduced motion, with its own switch in the menu
-- **Cinema mode:** just the music in front of a living scene. 38 ready-made styles, from a turntable, a concert ticket and a radio dial to a black hole, rain on a window, a sunrise in orbit and northern lights; 30 scenes and 25 layouts can be mixed freely, or every song gets another style. The window to choose one shows each style live with the current song
+- **Cinema mode:** just the music in front of a living scene. 39 ready-made styles, from a turntable, a concert ticket and a radio dial to a black hole, rain on a window, a sunrise in orbit and northern lights; 30 scenes and 25 layouts can be mixed freely, or every song gets another style. The window to choose one shows each style live with the current song
 - **Your listening:** time per day, your loudest hour, top songs and artists
 - **One design language:** glass panels that grow out of their button, a thumb that glides between tabs, colors from the music, and echo rings that travel on the beat
 - **Looks:** the same 30 living backgrounds for the player and the home screen, drawn on the graphics card and with live previews
+- **Adjust:** speed, brightness, pattern size, colors, heartbeat, shape of the cover and letters, with everything changing live. In the cinema the chosen look and the blurred cover shine through behind the layout
 - **Keys:** F7 back (or to the start of the song), F8 pause, F9 next, Space, C for the cinema. In the desktop app the media keys of the keyboard work in every window
 - **Keeps going:** when nothing else is up next, similar songs follow (from public playlists with the same artists, the people they work with, and ReccoBeats; can be switched off)
 - **Themes:** colors from the cover, nine gradients or two colors of your own. “Ultraviolet” uses the colors of the Overglow theme of the same name by Vizek

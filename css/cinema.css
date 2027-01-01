@@ -37,18 +37,60 @@
   position: fixed;
   inset: 0;
   z-index: 40;
-  overflow: hidden;
+  overflow: clip; /* hidden could still be scrolled by the browser */
   background: #000;
   animation: fade 0.5s var(--ease);
 }
 
 #cinema-canvas,
 #cinema-stage,
+#cinema-behind,
+#cinema-shade,
 .pk-box canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+/* The look of the player behind a layout: the blurred cover shines through its
+   dark parts. --behind is set by js/cinema.js. */
+#cinema-behind,
+.pk-box::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: var(--behind) center / cover;
+  -webkit-mask: radial-gradient(62% 84% at 50% 46%, #000 12%, transparent);
+  mask: radial-gradient(62% 84% at 50% 46%, #000 12%, transparent);
+  opacity: 0.62;
+}
+
+.has-behind[data-scene="look"] > #cinema-behind,
+.has-behind .pk-box[data-scene="look"]::before {
+  display: block;
+}
+
+.has-behind[data-scene="look"] > #cinema-canvas,
+.has-behind .pk-box[data-scene="look"] canvas {
+  mix-blend-mode: screen;
+}
+
+.music-on #cinema-behind {
+  animation: breathe 17s ease-in-out infinite alternate;
+}
+
+@keyframes breathe {
+  to {
+    transform: scale(1.16) rotate(2deg);
+  }
+}
+
+/* as dark as the slider in js/adjust.js says */
+#cinema-shade {
+  background: radial-gradient(64% 74% at 50% 52%, rgb(0 0 0 / 0.85), transparent);
+  opacity: calc(var(--shade, 1) * 0.3);
 }
 
 .in-cinema {
@@ -157,9 +199,11 @@
    Parts that many layouts share
    --------------------------------------------------------------- */
 
+/* isolated: flying covers stay below the buttons and the window with the styles */
 #cinema-stage,
 .pk-box {
   container-type: size;
+  isolation: isolate;
 }
 
 .sg {
@@ -169,7 +213,7 @@
   --lit: color-mix(in oklab, rgb(var(--light-a)) 42%, #fff);
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -571,7 +615,8 @@
   text-shadow: var(--glow), 0 0 calc(var(--u) * 6) #000, 0 0 calc(var(--u) * 3) rgb(0 0 0 / 0.8);
 }
 
-:root[data-motion="off"] .sg :is(.sg-deck img, .sg-run span, .sg-wave, .sg-dots i) {
+:root[data-motion="off"] #cinema-behind,
+:root[data-motion="off"] .sg :is(.sg-deck img, .sg-run span, .sg-wave, .sg-dots i, .sg-cover, .sg-blur) {
   animation-play-state: paused;
 }
 
@@ -635,6 +680,35 @@
   width: calc(var(--u) * 29);
   height: min(84cqh, calc(var(--u) * 51));
   border-radius: calc(var(--u) * 2);
+}
+
+/* no clips from Spotify for other apps, so the cover itself moves */
+[data-sg="video"] .sg-cover {
+  animation: clip 19s ease-in-out infinite alternate;
+}
+
+[data-sg="video"] .sg-blur {
+  animation: drift 27s ease-in-out infinite alternate;
+}
+
+@keyframes clip {
+  from {
+    object-position: 8% 50%;
+    transform: perspective(calc(var(--u) * 120)) rotateY(7deg);
+  }
+  to {
+    object-position: 92% 50%;
+    transform: perspective(calc(var(--u) * 120)) rotateY(-7deg);
+  }
+}
+
+@keyframes drift {
+  from {
+    transform: translate(-5%, -3%) scale(1.1);
+  }
+  to {
+    transform: translate(5%, 3%) scale(1.35) rotate(5deg);
+  }
 }
 
 .sg-blur {
@@ -1578,6 +1652,77 @@
 
 .sg-card .sg-bar {
   margin-top: calc(var(--u) * 0.7);
+}
+
+/* ---------------------------------------------------------------
+   Shape of the cover, its glow and the letters (js/adjust.js)
+   --------------------------------------------------------------- */
+
+:root:not(.no-glow) .sg :is(.sg-cover, .sg-deck img[data-slot="0"]):not(.sg-ticket *, .sg-frame *, .sg-card *) {
+  box-shadow: 0 calc(var(--u) * 1.6) calc(var(--u) * 5) rgb(0 0 0 / 0.5), 0 0 calc(var(--u) * 7) rgb(var(--light-a) / 0.4);
+}
+
+/* layouts with upright or framed pictures keep their shape */
+:root:is([data-shape="square"], [data-shape="soft"], [data-shape="round"], [data-shape="record"]) .sg:not([data-sg="magazine"], [data-sg="video"], [data-sg="stage"], [data-sg="gallery"], [data-sg="ticket"], [data-sg="glass"]) :is(.sg-cover, .sg-deck img) {
+  border-radius: var(--cover-radius);
+}
+
+:root[data-shape="square"] {
+  --cover-radius: 2px;
+}
+
+:root[data-shape="soft"] {
+  --cover-radius: 34%;
+}
+
+:root:is([data-shape="round"], [data-shape="record"]) {
+  --cover-radius: 50%;
+}
+
+/* grooves around the picture, a hole in the middle */
+:root[data-shape="record"] :is(.np #cover, .sg:not([data-sg="magazine"], [data-sg="video"], [data-sg="stage"], [data-sg="gallery"], [data-sg="ticket"], [data-sg="glass"], [data-sg="record"]) :is(.sg-cover, .sg-deck img[data-slot="0"])) {
+  box-sizing: border-box;
+  padding: 7.5%;
+  background: repeating-radial-gradient(circle closest-side, #0b0b0e 0 0.9%, #1e1e24 1.3% 1.8%);
+  animation: spin 7s linear infinite;
+  animation-play-state: paused;
+  -webkit-mask: radial-gradient(circle closest-side, transparent 2.4%, #000 3%) no-clip;
+  mask: radial-gradient(circle closest-side, transparent 2.4%, #000 3%) no-clip;
+}
+
+.music-on[data-shape="record"]:not([data-motion="off"]) :is(.np #cover, .sg-cover, .sg-deck img[data-slot="0"]) {
+  animation-play-state: running;
+}
+
+:root[data-shape]:not([data-shape="look"]) .np :is(#cover, .cover-empty) {
+  border-radius: var(--cover-radius);
+}
+
+:root[data-letters="clear"] .sg :is(.sg-name, .sg-words, .sg-words span, .sg-run) {
+  font-family: inherit;
+  font-style: normal;
+  font-weight: 760;
+  letter-spacing: -0.035em;
+}
+
+:root:is([data-letters="serif"], [data-letters="italic"]) :is(.sg .sg-name, .sg .sg-words, .sg .sg-words span, .sg .sg-run, .np #title) {
+  font-family: "Fraunces", Georgia, serif;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  text-transform: none;
+}
+
+:root[data-letters="italic"] :is(.sg .sg-name, .sg .sg-words, .sg .sg-words span, .sg .sg-run, .np #title) {
+  font-style: italic;
+}
+
+:root[data-letters="narrow"] :is(.sg .sg-name, .sg .sg-words, .sg .sg-words span, .sg .sg-run, .np #title) {
+  font-family: "Barlow Condensed", "Onest", sans-serif;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: uppercase;
 }
 
 /* ---------------------------------------------------------------

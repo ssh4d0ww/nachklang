@@ -2,6 +2,7 @@
 // where the beat falls is not in any catalog. Most electronic tracks start
 // right on it, otherwise a single tap moves it into place. If nobody knows the
 // tempo, the heart beats freely until you tap along.
+import { adjust } from "./adjust.js";
 import { store } from "./store.js";
 import { motionOn } from "./motion.js";
 
@@ -135,7 +136,7 @@ export function createBeat({ button, label, clear, cover, glow, chip }) {
     // beat stays even, but jump along when the user seeks.
     const drift = position - clock;
     clock = Math.abs(drift) > 350 || !playing ? position : clock + drift * 0.006;
-    if (!playing || !motionOn()) {
+    if (!playing || !motionOn() || !adjust.beat) {
       rest();
       return 0;
     }
@@ -148,7 +149,7 @@ export function createBeat({ button, label, clear, cover, glow, chip }) {
       return hit;
     }
     resting = false;
-    cover.style.scale = String(1 + hit * 0.024);
+    cover.style.scale = adjust.cover ? String(1 + (hit * 0.024 * adjust.music) / 100) : "";
     glow.style.opacity = String(0.3 + hit * 0.45);
     return hit;
   }

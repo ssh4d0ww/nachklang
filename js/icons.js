@@ -24,6 +24,7 @@ const ICONS = {
   recent: `<g ${S}><circle cx="12" cy="12" r="7.8"/><path d="M12 7.6V12l3 1.8"/></g>`,
   grid: `<g ${S}><rect x="4.5" y="4.5" width="6.2" height="6.2" rx="1.6"/><rect x="13.3" y="4.5" width="6.2" height="6.2" rx="1.6"/><rect x="4.5" y="13.3" width="6.2" height="6.2" rx="1.6"/><rect x="13.3" y="13.3" width="6.2" height="6.2" rx="1.6"/></g>`,
   pin: `<g ${S}><path d="M9 4.5h6l-.7 5.600 2.700 3.100H7l2.700-3.100z"/><path d="M12 13.200v6.300"/></g>`,
+  sliders: `<g ${S}><path d="M4.5 7.500h6M16 7.500h3.500M4.5 16.500H8M13.500 16.500h6"/><circle cx="13.200" cy="7.500" r="2.500"/><circle cx="10.800" cy="16.500" r="2.500"/></g>`,
   sort: `<g ${S}><path d="M4.5 7h15"/><path d="M4.5 12h10"/><path d="M4.5 17h5"/></g>`,
   dice: `<g ${S}><rect x="4.5" y="4.5" width="15" height="15" rx="4"/></g><g fill="currentColor"><circle cx="9" cy="9" r="1.35"/><circle cx="15" cy="15" r="1.35"/><circle cx="12" cy="12" r="1.35"/></g>`,
   link: `<g ${S}><path d="M10.2 13.800a3.600 3.600 0 0 0 5.100 0l2.900-2.900a3.600 3.600 0 0 0-5.100-5.100l-1 1"/><path d="M13.800 10.200a3.600 3.600 0 0 0-5.100 0l-2.900 2.900a3.600 3.600 0 0 0 5.100 5.100l1-1"/></g>`,

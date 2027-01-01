@@ -4,6 +4,7 @@
 
 import { MORE } from "./shaders.js";
 import { SCAPES } from "./scapes.js";
+import { adjust } from "./adjust.js";
 
 const HEAD = `
 precision highp float;
@@ -12,6 +13,7 @@ uniform float time;   // seconds, stands still while paused
 uniform float beat;   // 1 on the beat, then falling to 0
 uniform vec3 c1;      // bright color of the cover
 uniform vec3 c2;      // a second color that goes with it
+uniform vec3 tune;    // brightness, strength of the colors, size (1 is normal)
 
 float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 float hash2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -192,8 +194,9 @@ const VERTEX = "attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0);
 const TAIL = `
 void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * size) / size.y;
-  vec3 col = max(color(p), 0.0);
+  vec3 col = max(color(p / tune.z), 0.0) * tune.x;
   col = 1.0 - exp(-col * 1.55);
+  col = max(mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, tune.y), 0.0);
   col *= 1.0 - 0.45 * dot(p * vec2(0.62, 0.9), p * vec2(0.62, 0.9));
   // fine noise hides steps in dark gradients
   col += (hash2(gl_FragCoord.xy + fract(time) * 61.0) - 0.5) / 160.0;
@@ -209,6 +212,7 @@ export function createScenes(canvas, { fixed = null } = {}) {
   let wanted = null; // what will be drawn as soon as it is compiled
   let time = 20; // not at 0, some scenes need a moment to fill
   let last = 0;
+  let hue = 0; // how far the colors have wandered, in radians
   let scale = 1; // resolution, goes down when the computer cannot keep up
   let best = 17; // shortest time between two frames, depends on the display
   let [sum, count, calm, tried, limit] = [0, 0, 0, 0, 1];
@@ -250,7 +254,7 @@ export function createScenes(canvas, { fixed = null } = {}) {
       if (!gl.isContextLost()) console.error("Scene", name, u.shaders.map((x) => gl.getShaderInfoLog(x)).join(" "));
       return false;
     }
-    for (const n of ["size", "time", "beat", "c1", "c2"]) u[n] = gl.getUniformLocation(u.pr, n);
+    for (const n of ["size", "time", "beat", "c1", "c2", "tune"]) u[n] = gl.getUniformLocation(u.pr, n);
     return (u.ready = true);
   }
 
@@ -267,6 +271,14 @@ export function createScenes(canvas, { fixed = null } = {}) {
 
   function setColors(a, b) {
     target = [a, b].map((c) => c.map((v) => v / 255));
+  }
+
+  // a color further around the color wheel, equally bright
+  function turned(c) {
+    if (!hue) return c;
+    const [cos, sin] = [Math.cos(hue), Math.sin(hue)];
+    const third = ((1 - cos) * (c[0] + c[1] + c[2])) / 3;
+    return [0, 1, 2].map((i) => Math.min(1, Math.max(0, c[i] * cos + third + ((c[(i + 2) % 3] - c[(i + 1) % 3]) * sin) / Math.sqrt(3))));
   }
 
   function resize() {
@@ -289,9 +301,10 @@ export function createScenes(canvas, { fixed = null } = {}) {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.uniform2f(u.size, canvas.width, canvas.height);
     gl.uniform1f(u.time, time);
-    gl.uniform1f(u.beat, beat);
-    gl.uniform3fv(u.c1, colors[0]);
-    gl.uniform3fv(u.c2, colors[1]);
+    gl.uniform1f(u.beat, (beat * adjust.music) / 100);
+    gl.uniform3fv(u.c1, turned(colors[0]));
+    gl.uniform3fv(u.c2, turned(colors[1]));
+    gl.uniform3f(u.tune, adjust.bright / 100, adjust.strong / 100, adjust.size / 100);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -299,7 +312,11 @@ export function createScenes(canvas, { fixed = null } = {}) {
     const now = performance.now();
     const dt = last ? now - last : 16;
     last = now;
-    if (moving && dt < 200) time += dt / 1000;
+    if (moving) {
+      time += (Math.min(dt, 200) / 1000) * (adjust.speed / 100);
+      if (adjust.shift) hue += (Math.min(dt, 200) / 1000) * (adjust.shift / 100) * 0.9;
+    }
+    if (!adjust.shift) hue = 0;
     colors = colors ? colors.map((c, i) => c.map((v, j) => v + (target[i][j] - v) * Math.min(1, dt / 500))) : target;
     return dt;
   }
@@ -310,7 +327,7 @@ export function createScenes(canvas, { fixed = null } = {}) {
     if (dt > 400 || fixed) return;
     if (dt > 4) best = Math.min(17, best + 0.01, Math.max(dt, 5));
     sum += dt;
-    if (++count < 50) return;
+    if (++count < 50 && sum < 1500) return;
     const average = sum / count;
     sum = count = 0;
     if (average > (best < 11 ? 15 : 23)) {

@@ -3,12 +3,15 @@
 import { SCENES, createScenes } from "./scenes.js";
 import { LAYOUTS, STYLES, createStage } from "./stages.js";
 import { createPicker } from "./picker.js";
+import { adjust } from "./adjust.js";
 import { motionOn } from "./motion.js";
+import { blurredCover } from "./color.js";
 import { store } from "./store.js";
 
 const KEY = "nk.scene";
 const LAYOUT_KEY = "nk.layout";
 const SHUFFLE_KEY = "nk.styles"; // "on": another style for every song
+const LOOK_KEY = "nk.sceneLook"; // version 0.11 knows the scene "look"
 const IDLE_MS = 3200;
 const $ = (sel) => document.querySelector(sel);
 
@@ -21,30 +24,44 @@ export function createCinema(ctx) {
   let open = false;
   let track = null;
   let around = [[], []];
-  let scene = SCENES[store.get(KEY)] ? store.get(KEY) : "neon";
+  // "look": the look of the player instead of a place
+  let scene = SCENES[store.get(KEY)] || store.get(KEY) === "look" ? store.get(KEY) : "neon";
+  if (scene === "velvet" && !store.get(LOOK_KEY)) scene = "look";
+  store.set(LOOK_KEY, "1");
   let layout = LAYOUTS[store.get(LAYOUT_KEY)] ? store.get(LAYOUT_KEY) : suits(scene);
   let position = 0;
   let idle = null;
   let drawn = false;
+  let behind = null; // the blurred cover
 
   function suits(name) {
     return Object.values(STYLES).find(([, s]) => s === name)?.[2] || "covers";
   }
 
+  // what is really drawn
+  const place = (name) => (name !== "look" ? name : SCENES[ctx.look()] ? ctx.look() : "velvet");
+
   function paint() {
     root.dataset.scene = scene;
     root.dataset.layout = layout;
     stage.set(layout);
+    paintBehind();
+  }
+
+  // the blurred cover shines through the look
+  function paintBehind() {
+    root.classList.toggle("has-behind", adjust.behind && !!behind);
+    root.style.setProperty("--behind", behind ? `url("${behind}")` : "none");
   }
 
   // what is null stays as it is
   function choose(next) {
-    if (SCENES[next.scene]) scene = next.scene;
+    if (SCENES[next.scene] || next.scene === "look") scene = next.scene;
     if (LAYOUTS[next.layout]) layout = next.layout;
     store.set(KEY, scene);
     store.set(LAYOUT_KEY, layout);
     drawn = false;
-    if (open) scenes.set(scene);
+    if (open) scenes.set(place(scene));
     paint();
     if (!open || !motionOn()) return;
     canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: "ease-out" });
@@ -60,7 +77,7 @@ export function createCinema(ctx) {
   }
 
   function show() {
-    if (!scenes.set(scene)) return ctx.toast("This device cannot draw the scenes.");
+    if (!scenes.set(place(scene))) return ctx.toast("This device cannot draw the scenes.");
     paint();
     open = true;
     root.hidden = false;
@@ -96,6 +113,13 @@ export function createCinema(ctx) {
     const first = !track;
     track = t;
     stage.setTrack(t);
+    const url = t?.cover;
+    if (!url) behind = null;
+    else blurredCover(url).then((b) => {
+      if (track?.cover !== url) return;
+      behind = b;
+      paintBehind();
+    });
     picker.refresh();
     if (open && !first && shuffled() && !picker.isOpen()) another();
   }
@@ -140,6 +164,7 @@ export function createCinema(ctx) {
     setAround,
     shuffled,
     setShuffled: (on) => store.set(SHUFFLE_KEY, on ? "on" : "off"),
+    place,
     scene: () => scene,
     layout: () => layout,
     track: () => track,
@@ -154,6 +179,20 @@ export function createCinema(ctx) {
   };
   const picker = createPicker({ root: $("#picker"), cinema });
   $("#cinema-look").addEventListener("click", picker.show);
+  // somebody chose a look: show it, or only follow if the scene is the look
+  cinema.lookChanged = (pick) => {
+    if (pick && open && scene !== "look") return choose({ scene: "look" });
+    drawn = false;
+    if (open && scene === "look") scenes.set(place(scene));
+  };
+  cinema.adjusted = () => {
+    drawn = false;
+    paintBehind();
+  };
+  cinema.showStyles = () => {
+    if (!open) show();
+    if (open) picker.show();
+  };
   cinema.pickerOpen = picker.isOpen;
   cinema.closePicker = picker.hide;
   return cinema;

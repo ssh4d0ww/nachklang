@@ -10,6 +10,7 @@ import { createLibrary } from "./library.js";
 import { createHome } from "./home.js";
 import { createBeat } from "./beat.js";
 import { autostart, isDesktop, keepInTray, mediaKeys, setupDesktop } from "./desktop.js";
+import { adjust, chosenColors, setupAdjust } from "./adjust.js";
 import { createCinema } from "./cinema.js";
 import { createStats, record } from "./stats.js";
 import { hearts, nudge, rings, setupPlay } from "./play.js";
@@ -172,11 +173,23 @@ const stats = createStats({
 const cinema = createCinema({
   jump: (n) => jump(n),
   busy: () => !!openSheetEl,
+  look: () => looks.current(),
   togglePlay: () => togglePlay(),
   toast: (t) => toast(t),
 });
 
-const looks = createLooks({ canvas: $("#look-canvas"), heroCanvas: $("#hero-canvas"), sheet: $("#sheet-looks") });
+const looks = createLooks({ canvas: $("#look-canvas"), heroCanvas: $("#hero-canvas"), sheet: $("#sheet-looks"), picked: () => cinema.lookChanged(true) });
+let lookedAt = null; // the song the current look belongs to
+let adjusting = null;
+adjusting = setupAdjust({
+  box: $("#adjust"),
+  song: () => lights,
+  changed(key) {
+    if (key === "colors") paintLights();
+    looks.redraw();
+    cinema.adjusted();
+  },
+});
 
 // the same API for everything that can wait
 let patient = null;
@@ -698,6 +711,13 @@ function render() {
   el.dockTitle.textContent = hasTrack ? s.name : "Nothing playing";
   beat.setTrack(hasTrack ? s.id : null);
   cinema.setTrack(hasTrack ? s : null);
+  if (hasTrack && s.id !== lookedAt) {
+    if (lookedAt && adjust.change) {
+      looks.random();
+      cinema.lookChanged(false);
+    }
+    lookedAt = s.id;
+  }
   document.documentElement.classList.toggle("music-on", !!s?.playing);
   el.dockArtist.textContent = el.artist.textContent;
   home.setState(s);
@@ -989,7 +1009,21 @@ function swapBackdrop(image, needsBlur = false) {
 }
 
 // the two colors of everything that glows
+let lights = [[150, 130, 255], [255, 110, 190]];
+let lightRing;
+
 function setLights(a, b, ring) {
+  lights = [a, b];
+  lightRing = ring;
+  paintLights();
+  adjusting?.paint();
+}
+
+// the chosen ones (js/adjust.js) come before those of the song or the theme
+function paintLights() {
+  const own = chosenColors();
+  const [a, b] = own || lights;
+  const ring = own ? undefined : lightRing;
   cinema.setColors(a, b);
   echo.setColors(a, b, ring);
   looks.setColors(a, b);
@@ -2090,9 +2124,27 @@ function bindEvents() {
       togglePlay();
     });
   }
-  for (const id of ["#btn-look", "#hero-look"]) $(id).addEventListener("click", (e) => {
-    looks.prepare(state?.cover);
-    openSheet($("#sheet-looks"), e.currentTarget);
+  const lookSheet = $("#sheet-looks");
+  const lookTabs = lookSheet.querySelector(".segmented");
+  const lookTab = (name) => {
+    for (const b of lookTabs.querySelectorAll("button")) b.classList.toggle("is-active", b.dataset.show === name);
+    $("#looks").hidden = name !== "looks";
+    $("#adjust").hidden = name !== "adjust";
+    glide(lookTabs, "looks");
+  };
+  for (const [id, tab] of [["#btn-look", "looks"], ["#hero-look", "looks"], ["#cinema-adjust", "adjust"]]) {
+    $(id).addEventListener("click", (e) => {
+      looks.prepare(state?.cover);
+      adjusting.paint();
+      openSheet(lookSheet, e.currentTarget);
+      lookTab(tab);
+    });
+  }
+  lookTabs.addEventListener("click", (e) => {
+    const name = e.target.closest("[data-show]")?.dataset.show;
+    if (name !== "cinema") return name && lookTab(name);
+    closeSheet();
+    cinema.showStyles();
   });
   setInterval(keepGoing, 1000);
   for (const id of ["#btn-cinema", "#dock-cinema"]) $(id).addEventListener("click", () => cinema.show());

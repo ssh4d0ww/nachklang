@@ -23,7 +23,7 @@ export function createPicker({ root, cinema }) {
   // what a tab shows: [key, label, scene, layout]
   const content = {
     styles: () => Object.entries(STYLES).map(([k, [label, scene, layout]]) => [k, label, scene, layout]),
-    scenes: () => Object.entries(SCENES).map(([k, s]) => [k, s.label, k, cinema.layout()]),
+    scenes: () => [["look", "Your look", "look", cinema.layout()], ...Object.entries(SCENES).map(([k, s]) => [k, s.label, k, cinema.layout()])],
     layouts: () => Object.entries(LAYOUTS).map(([k, l]) => [k, l.label, cinema.scene(), k]),
   };
 
@@ -86,7 +86,8 @@ export function createPicker({ root, cinema }) {
     open = true;
     root.hidden = false;
     choose(tab);
-    grid.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "center" });
+    const on = grid.querySelector('[aria-pressed="true"]');
+    if (on) grid.scrollTop = on.offsetTop - grid.offsetTop - (grid.clientHeight - on.offsetHeight) / 2;
     if (motionOn()) root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
   }
 
@@ -121,7 +122,7 @@ export function createPicker({ root, cinema }) {
   root.querySelector("#picker-close").addEventListener("click", hide);
 
   function paint(cell, beat) {
-    if (!mini.snap(cell.scene, beat)) return false;
+    if (!mini.snap(cinema.place(cell.scene), beat)) return false;
     cell.ctx.drawImage(small, 0, 0);
     cell.ctx.canvas.classList.add("is-on");
     cell.done = true;

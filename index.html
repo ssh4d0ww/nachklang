@@ -300,10 +300,13 @@
   </main>
 
   <section id="cinema" aria-label="Cinema mode" hidden>
+    <div id="cinema-behind" aria-hidden="true"></div>
     <canvas id="cinema-canvas"></canvas>
+    <div id="cinema-shade" aria-hidden="true"></div>
     <div id="cinema-stage"></div>
     <div class="cinema-top cinema-ui">
-      <button class="icon-btn" id="cinema-look" aria-label="All styles"><i data-icon="sparkle"></i></button>
+      <button class="icon-btn" id="cinema-look" aria-label="All styles"><i data-icon="grid"></i></button>
+      <button class="icon-btn" id="cinema-adjust" aria-label="Adjust"><i data-icon="sliders"></i></button>
       <button class="icon-btn" id="cinema-full" aria-label="Full screen"><i data-icon="expand"></i></button>
       <button class="icon-btn" id="cinema-close" aria-label="Leave cinema mode"><i data-icon="down"></i></button>
     </div>
@@ -428,9 +431,15 @@
     <div class="sheet-grip"></div>
     <div class="side-head">
       <h3>Look</h3>
+      <div class="segmented looks-tabs">
+        <button data-show="looks" class="is-active">Looks</button>
+        <button data-show="adjust">Adjust</button>
+        <button data-show="cinema">Cinema</button>
+      </div>
       <button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button>
     </div>
     <div class="looks" id="looks"></div>
+    <div class="adjust" id="adjust" hidden></div>
   </section>
 
   <section class="sheet panel" id="sheet-theme" aria-label="Theme">

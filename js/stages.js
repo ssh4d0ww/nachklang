@@ -3,6 +3,7 @@
 // rest. All sizes depend on the box a stage is in, so the previews in
 // js/picker.js are the real thing, only smaller.
 import { motionOn, setTitle } from "./motion.js";
+import { adjust } from "./adjust.js";
 
 const REACH = 4; // covers on each side
 
@@ -55,30 +56,31 @@ export const LAYOUTS = {
   corner: { label: "Corner", html: `${cover}${text}` },
 };
 
-// A place and a layout that go well together
+// A place and a layout that go well together. "look" is the look of the player,
+// it shines through behind the layout.
 export const STYLES = {
-  covers: ["Covers", "velvet", "covers"],
-  magazine: ["Magazine", "velvet", "magazine"],
-  video: ["Music video", "velvet", "video"],
+  covers: ["Covers", "look", "covers"],
+  magazine: ["Magazine", "look", "magazine"],
+  video: ["Music video", "look", "video"],
   stage: ["Stage", "orbs", "stage"],
-  poster: ["Big words", "velvet", "poster"],
+  poster: ["Big words", "look", "poster"],
   spot: ["Spotlight", "beams", "spot"],
-  glass: ["Glass cards", "velvet", "glass"],
-  ambient: ["Ambient", "velvet", "ambient"],
-  disc: ["Disc", "velvet", "disc"],
-  orbit: ["Orbit", "velvet", "orbit"],
-  flight: ["Flight", "velvet", "flight"],
-  clock: ["Big clock", "velvet", "clock"],
+  glass: ["Glass cards", "look", "glass"],
+  ambient: ["Ambient", "look", "ambient"],
+  disc: ["Disc", "look", "disc"],
+  orbit: ["Orbit", "look", "orbit"],
+  flight: ["Flight", "look", "flight"],
+  clock: ["Big clock", "look", "clock"],
   tunnel: ["Tunnel", "tunnel", "spot"],
-  bubble: ["Messages", "velvet", "bubble"],
-  gallery: ["Art gallery", "velvet", "gallery"],
-  record: ["Turntable", "velvet", "record"],
-  list: ["Set list", "velvet", "list"],
-  ticket: ["Ticket", "velvet", "ticket"],
-  dial: ["Radio dial", "velvet", "dial"],
-  lock: ["Lock screen", "velvet", "lock"],
-  strip: ["Film strip", "velvet", "strip"],
-  marquee: ["Marquee", "velvet", "marquee"],
+  bubble: ["Messages", "look", "bubble"],
+  gallery: ["Art gallery", "look", "gallery"],
+  record: ["Turntable", "look", "record"],
+  list: ["Set list", "look", "list"],
+  ticket: ["Ticket", "look", "ticket"],
+  dial: ["Radio dial", "look", "dial"],
+  lock: ["Lock screen", "look", "lock"],
+  strip: ["Film strip", "look", "strip"],
+  marquee: ["Marquee", "look", "marquee"],
   neon: ["Neon street", "neon", "corner"],
   highway: ["Night drive", "highway", "road"],
   glasspane: ["Rain on glass", "glass", "plain"],
@@ -94,7 +96,8 @@ export const STYLES = {
   milky: ["Milky Way", "milky", "plain"],
   aurora: ["Northern lights", "aurora", "plain"],
   stars: ["Star flight", "stars", "plain"],
-  ridges: ["Ridges", "ridges", "poster"],
+  ridges: ["Ridges", "ridges", "covers"],
+  galaxy: ["Galaxy", "galaxy", "orbit"],
 };
 
 const clock = (ms) => {
@@ -315,7 +318,7 @@ export function createStage(box, { preview = false } = {}) {
     }
     each("ticks", (el) => (el.style.transform = `translateX(${(-position / 10000).toFixed(3)}em)`));
     if (!still) {
-      const k = (1 + beat * 0.022).toFixed(4);
+      const k = adjust.cover ? (1 + (beat * 0.022 * adjust.music) / 100).toFixed(4) : "";
       const middle = cards.get(track?.id);
       if (middle && layout !== "orbit" && layout !== "flight") middle.style.scale = k;
       if (layout !== "marquee") each("cover", (el) => el.classList.contains("sg-cover") && (el.style.scale = k));

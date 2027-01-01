@@ -8,7 +8,8 @@ import { store } from "./store.js";
 const KEY = "nk.look";
 const SIZE = [224, 140];
 
-export function createLooks({ canvas, heroCanvas, sheet }) {
+// picked(name): somebody chose a look in the window
+export function createLooks({ canvas, heroCanvas, sheet, picked }) {
   const root = document.documentElement;
   const scenes = createScenes(canvas);
   const hero = createScenes(heroCanvas);
@@ -52,7 +53,9 @@ export function createLooks({ canvas, heroCanvas, sheet }) {
 
   sheet.addEventListener("click", (e) => {
     const b = e.target.closest("[data-look]");
-    if (b) pick(b.dataset.look);
+    if (!b) return;
+    pick(b.dataset.look);
+    picked(b.dataset.look);
   });
 
   function apply() {
@@ -101,6 +104,12 @@ export function createLooks({ canvas, heroCanvas, sheet }) {
   return {
     prepare,
     frame,
+    current: () => look,
+    random() {
+      const others = names.filter((n) => n !== look);
+      pick(others[Math.floor(Math.random() * others.length)]);
+    },
+    redraw: () => (drawn = heroDrawn = false),
     setColors(a, b) {
       scenes.setColors(a, b);
       mini.setColors(a, b);
