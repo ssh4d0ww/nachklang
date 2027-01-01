@@ -1,11 +1,13 @@
 // Listening stats. Top songs and artists come from Spotify. Spotify has no
 // listening times, only the last 50 plays, so Nachklang keeps its own small log
-// of when something was played. It stays on this device.
+// of when something was played. It stays on this device. Two kinds of plays:
+//   counted here (js/listening.js): [end in s, heard seconds, track id, start in s]
+//   reported by Spotify:            [time in s, length in s, track id]
 import { icon } from "./icons.js";
 import { pickImage } from "./library.js";
 import { store } from "./store.js";
 
-const KEY = "nk.plays"; // [[time in s, length in s], ...], oldest first
+const KEY = "nk.plays"; // oldest first
 const MAX = 6000;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -26,12 +28,27 @@ function load() {
 
 // add the plays Spotify reports; the same play is never counted twice
 export function record(items) {
-  const log = new Map(load());
+  const list = load();
+  const times = new Set(list.map(([at]) => at));
+  const own = list.filter((p) => p.length === 4);
   for (const { played_at, track } of items) {
     const at = Math.round(new Date(played_at).getTime() / 1000);
-    if (at && track?.duration_ms) log.set(at, Math.round(track.duration_ms / 1000));
+    if (!at || !track?.duration_ms || times.has(at)) continue;
+    // Spotify reports a play somewhere around its start or its end
+    if (own.some(([end, , id, start]) => id === track.id && at > start - 45 && at < end + 90)) continue;
+    times.add(at);
+    list.push([at, Math.round(track.duration_ms / 1000), track.id]);
   }
-  const list = [...log].sort((a, b) => a[0] - b[0]).slice(-MAX);
+  save(list);
+}
+
+// a play that Nachklang has counted itself
+export function add(play) {
+  save([...load(), play]);
+}
+
+function save(plays) {
+  const list = plays.sort((a, b) => a[0] - b[0]).slice(-MAX);
   try {
     store.set(KEY, JSON.stringify(list));
   } catch {
@@ -50,14 +67,15 @@ export function summarize(log, now = new Date()) {
   const byDay = new Map(days.map((d) => [d.date.toDateString(), d]));
   const hours = Array(24).fill(0);
   let before = 0;
-  for (const [at, length] of log) {
-    const seconds = Math.min(length, before ? at - before : length);
-    before = at;
+  for (const [at, length, , start] of log) {
+    const counted = start !== undefined; // counted here, second by second
+    const seconds = counted ? length : Math.max(0, Math.min(length, before ? at - before : length));
+    before = Math.max(before, at);
     const t = new Date(at * 1000);
     const day = byDay.get(t.toDateString());
     if (!day) continue;
     day.seconds += seconds;
-    day.plays++;
+    if (!counted || seconds >= 30) day.plays++; // what Spotify calls a play
     hours[t.getHours()] += seconds;
   }
   // days in a row; today still counts as open
@@ -75,6 +93,19 @@ export function duration(seconds) {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
+// Changes only what is different, so that bars grow instead of starting over.
+export function sync(node, html) {
+  const t = document.createElement("template");
+  t.innerHTML = html.trim();
+  const walk = (a, b) => {
+    for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+    if (a.children.length !== b.children.length) a.replaceChildren(...b.childNodes);
+    else if (b.children.length) [...b.children].forEach((c, i) => walk(a.children[i], c));
+    else if (a.textContent !== b.textContent) a.textContent = b.textContent;
+  };
+  walk(node, t.content.firstElementChild);
+}
+
 export function createStats(ctx) {
   let range = "short_term";
   const cache = new Map();
@@ -83,7 +114,8 @@ export function createStats(ctx) {
     cache.clear();
   }
 
-  const log = () => (ctx.api().kind === "demo" ? ctx.api().plays() : load());
+  // the song that is playing now counts too
+  const log = () => [...(ctx.api().kind === "demo" ? ctx.api().plays() : load()), ctx.live()].filter(Boolean);
 
   function week() {
     const s = summarize(log());
@@ -99,7 +131,7 @@ export function createStats(ctx) {
         <div class="st-bars">${s.days.map((d, i) => `<div class="st-day${i === 6 ? " is-today" : ""}">
           <span class="st-value">${d.seconds ? duration(d.seconds) : ""}</span>
           <span class="st-bar" style="--h:${(d.seconds / max).toFixed(3)};--i:${i}"></span><span>${day(d.date)}</span></div>`).join("")}</div>
-        <p class="fine">Counted by Nachklang on this device${s.since ? ` since ${new Date(s.since * 1000).toLocaleDateString("en", { day: "numeric", month: "long" })}` : ""}. Spotify only reports the last 50 plays, so some are missing if Nachklang was closed for long.</p>
+        <p class="fine">Counted by Nachklang on this device${s.since ? ` since ${new Date(s.since * 1000).toLocaleDateString("en", { day: "numeric", month: "long" })}` : ""}. Every second heard here counts at once. What you play elsewhere comes from Spotify, which only reports the last 50 plays.</p>
       </section>`;
   }
 
@@ -139,5 +171,11 @@ export function createStats(ctx) {
       ${tracks.length ? `<ol class="track-list st-songs">${tracks.slice(0, 10).map(song).join("")}</ol>` : `<p class="list-empty">Not enough plays in this time yet.</p>`}`);
   }
 
-  return { render, strip, reset, setRange: (r) => (range = r) };
+  // brings the numbers on a page up to date, without painting it again
+  function update() {
+    const box = document.querySelector(".st-week");
+    if (box) sync(box, week());
+  }
+
+  return { render, strip, update, reset, setRange: (r) => (range = r) };
 }

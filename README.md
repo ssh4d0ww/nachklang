@@ -32,6 +32,7 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 - **Your listening:** time per day, your loudest hour, top songs and artists
 - **One design language:** glass panels that grow out of their button, a thumb that glides between tabs, colors from the music, and echo rings that travel on the beat
 - **Looks:** the same 30 living backgrounds for the player and the home screen, drawn on the graphics card and with live previews
+- **Worlds with real physics:** six scenes are small ray traced 3D worlds: light bent by a black hole, scattered in the air of the earth and bundled by waves under water, rings that follow Kepler, an ocean with real wave speeds and a flight over eroded mountains. The app measures the graphics card and picks the finest resolution that stays smooth
 - **Adjust:** speed, brightness, pattern size, colors, heartbeat, shape of the cover and letters, with everything changing live. In the cinema the chosen look and the blurred cover shine through behind the layout
 - **Keys:** F7 back (or to the start of the song), F8 pause, F9 next, Space, C for the cinema. In the desktop app the media keys of the keyboard work in every window
 - **Keeps going:** when nothing else is up next, similar songs follow (from public playlists with the same artists, the people they work with, and ReccoBeats; can be switched off)

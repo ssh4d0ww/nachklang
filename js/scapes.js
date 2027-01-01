@@ -4,14 +4,15 @@
 
 // small round stars that twinkle; density from 0 to 1
 const STARS = `
-float stars(vec2 p, float cells, float density) {
+vec3 stars(vec2 p, float cells, float density) {
   vec2 g = p * cells, id = floor(g), f = fract(g) - 0.5;
   float h = hash2(id + 3.1);
-  if (h > density) return 0.0;
+  if (h > density) return vec3(0.0);
   vec2 o = vec2(hash2(id + 7.7), hash2(id + 1.9)) * 0.7 - 0.35;
   float d = length(f - o) * (size.y / cells);
   float s = pow(hash2(id + 5.5), 6.0);
-  return exp(-d * d * 0.55 / (0.7 + s * 1.6)) * (0.25 + 0.9 * s + 0.25 * hash2(id)) * (0.62 + 0.38 * sin(time * (1.5 + 14.0 * h) + h * 90.0));
+  vec3 tone = mix(mix(vec3(1.0, 0.72, 0.5), vec3(0.66, 0.79, 1.0), hash2(id + 8.8)), vec3(1.0), 0.45);
+  return tone * exp(-d * d * 0.55 / (0.7 + s * 1.6)) * (0.25 + 0.9 * s + 0.25 * hash2(id)) * (0.62 + 0.38 * sin(time * (1.5 + 14.0 * h) + h * 90.0));
 }`;
 
 // a shooting star every few seconds
@@ -37,8 +38,16 @@ float fbm6(vec2 p) {
   return s;
 }`;
 
+// gusts that travel over the land
+const WIND = `
+float wind(float x) { return 0.5 * sin(time * 0.9 - x * 2.2) + 0.3 * sin(time * 2.3 - x * 5.0 + 1.0) + 0.9 * (noise(vec2(time * 0.35 - x * 0.8, 4.0)) - 0.3); }`;
+
 // fir trees: 1 inside. base is the ground, tall the height of the largest one
 const FIRS = `
+#ifndef SWAY
+#define SWAY 0.0
+float wind(float x) { return 0.0; }
+#endif
 float firs(vec2 p, float width, float tall, float seed) {
   float inside = 0.0;
   for (float k = -1.0; k <= 1.0; k++) {
@@ -47,6 +56,9 @@ float firs(vec2 p, float width, float tall, float seed) {
     float top = tall * (0.38 + 0.62 * h * h);
     float t = (top - p.y) / top;
     if (t < 0.0) continue;
+    // stiff at the bottom, and every tree swings in its own time
+    float high = p.y / tall;
+    mid += SWAY * tall * high * high * (wind(mid) + 0.25 * sin(time * (2.0 + 1.5 * h) + id * 3.0));
     float floors = 7.0 + 5.0 * h;
     float saw = fract(t * floors);
     float half_ = top * 0.2 * (t * 0.82 + 0.035) * (0.62 + 0.5 * saw) * (0.9 + 0.2 * noise(vec2(p.y * 190.0, id)));
@@ -220,7 +232,9 @@ vec3 running(vec2 p, float cells, float seed) {
   float y = g.y + time * (0.2 + 0.34 * h) + h * 11.0;
   float id = floor(y), fy = fract(y);
   if (hash2(vec2(col, id) + seed) > 0.42) return vec3(0.0);
-  float stick = 0.16 + 0.13 * sin(time * (1.3 + h) + h * 20.0) * 0.6;
+  // a drop holds on to the glass until it is too heavy, then it lets go
+  float hold = fract(time * (0.31 + 0.2 * h) + h * 20.0);
+  float stick = 0.26 - 0.2 * (hold < 0.6 ? 0.18 * hold : 0.108 + 0.892 * pow((hold - 0.6) / 0.4, 2.0)) * (1.0 - smoothstep(0.97, 1.0, hold));
   vec2 d = vec2(fract(g.x) - 0.5, (fy - stick) / 0.24);
   float r = 0.19, l = length(d * vec2(1.0, d.y > 0.0 ? 0.62 : 1.0));
   vec3 drop = vec3(d / r, 1.0) * smoothstep(r, r * 0.78, l);
@@ -246,95 +260,15 @@ vec3 color(vec2 p) {
 }`,
   },
 
-  sea: {
-    label: "Open sea",
-    code: `${FBM6}
-const float H = -0.1;
-const vec2 SUN = vec2(0.03, 0.31);
-vec3 sky(vec2 p) {
-  float up = max(p.y - H, 0.0);
-  vec3 deep = mix(vec3(0.07, 0.24, 0.62), c1 * 0.5, 0.22), low = mix(vec3(0.55, 0.77, 0.98), c1, 0.12);
-  vec3 col = mix(low, deep, smoothstep(0.0, 0.62, up));
-  float d = length(p - SUN);
-  col += vec3(1.0, 0.96, 0.86) * (0.42 * exp(-d * 5.5) + 0.3 * exp(-d * 18.0) + 5.0 * smoothstep(0.033, 0.028, d));
-  // clouds on a ceiling that runs to the horizon
-  vec2 q = vec2(p.x / (up + 0.16), 1.0 / (up + 0.16));
-  float n = fbm6(q * vec2(0.9, 1.25) + vec2(time * 0.05, 4.0));
-  float thick = smoothstep(0.52, 0.84, n) * smoothstep(0.0, 0.12, up);
-  float lit = fbm6(q * vec2(0.9, 1.25) + vec2(time * 0.05, 4.0) + (SUN - p) * 0.35);
-  vec3 cloud = mix(vec3(1.05, 1.02, 0.98), vec3(0.6, 0.68, 0.82), clamp((lit - 0.42) * 2.2, 0.0, 1.0));
-  return mix(col, cloud * (0.95 + 0.5 * exp(-d * 4.0)), thick * 0.85);
-}
-vec3 color(vec2 p) {
-  if (p.y > H) return sky(p) * 0.95;
-  float z = 0.2 / (H - p.y + 0.0025);
-  vec2 w = vec2(p.x * z * 2.4, z * 3.4);
-  float far = exp(-z * 0.055);
-  // the slope of three sets of waves
-  vec2 s = vec2(0.0);
-  s += vec2(noise(w * 1.1 + vec2(time * 0.5, time * 1.5)) - noise(w * 1.1 + vec2(0.35 + time * 0.5, time * 1.5)), noise(w * 1.1 + vec2(time * 0.5, time * 1.5)) - noise(w * 1.1 + vec2(time * 0.5, 0.35 + time * 1.5))) * 1.3;
-  s += (vec2(noise(w * 3.1 - vec2(time * 0.9, -time * 2.2)), noise(w * 3.3 + vec2(9.0, time * 1.5))) - 0.5) * 0.6;
-  s += (vec2(noise(w * 9.0 + time), noise(w * 8.0 - time * 1.6)) - 0.5) * 0.3;
-  s *= far * (1.0 + 0.3 * beat);
-  vec3 mirror = min(sky(vec2(p.x + s.x * 0.16, 2.0 * H - p.y + 0.03 + abs(s.y) * 0.55)), 1.0);
-  vec3 body = mix(vec3(0.008, 0.1, 0.22), c1 * 0.14, 0.25);
-  float fres = 0.16 + 0.7 * pow(1.0 - clamp((H - p.y) * 1.9 + s.y * 0.35, 0.0, 1.0), 4.0);
-  vec3 col = mix(body, mirror, clamp(fres, 0.0, 1.0));
-  // the sun breaks into many small lights
-  float lane = exp(-pow(abs(p.x - SUN.x) * 5.0, 2.0) / (0.25 + (H - p.y) * 2.5));
-  float glit = lane * (0.1 + 1.5 * smoothstep(0.6, 0.86, noise(vec2(p.x * z * 11.0 + time * 0.7, z * 30.0 + time * 2.2)) * 0.5 + noise(vec2(p.x * z * 29.0 - time, z * 83.0 + time * 1.7)) * 0.55));
-  col += vec3(1.0, 0.95, 0.84) * glit * 1.5 * far;
-  return mix(sky(vec2(p.x, H + 0.004)) * 0.95, col, smoothstep(0.0, 0.028, H - p.y));
-}`,
-  },
-
-  peaks: {
-    label: "First light",
-    code: `${FBM6}${FIRS}
-float ridge(float x, float n) {
-  float s = 0.0, a = 0.5, f = 1.0;
-  for (int i = 0; i < 6; i++) {
-    float v = 1.0 - abs(2.0 * noise(vec2(x * f + n * 13.7, n * 5.1)) - 1.0);
-    s += a * v * v;
-    a *= 0.46;
-    f *= 2.07;
-  }
-  return s;
-}
-vec3 color(vec2 p) {
-  vec3 warm = mix(vec3(1.0, 0.78, 0.66), c1 + 0.25, 0.55);
-  vec3 cold = mix(vec3(0.22, 0.2, 0.42), c1 * 0.6, 0.5);
-  vec2 sun = vec2(-0.13, 0.16);
-  float d = length(p - sun);
-  vec3 air = mix(warm * 0.85, cold * 0.55, smoothstep(0.0, 0.85, d));
-  vec3 col = air + warm * 0.55 * exp(-d * 5.0) * (1.0 + 0.25 * beat);
-  float haze = fbm6(vec2(p.x * 1.6 + time * 0.07, p.y * 7.0));
-  col += warm * 0.12 * smoothstep(0.5, 0.8, haze) * smoothstep(0.5, 0.1, p.y);
-  for (float i = 0.0; i < 6.0; i++) {
-    float k = i / 5.0;
-    float x = p.x * (1.0 + 0.1 * i) + time * 0.009 * (0.5 + i);
-    float y = 0.085 - 0.095 * i + (0.34 - 0.12 * k) * (ridge(x * (1.05 + 0.38 * i), i + 2.0) - 0.32);
-    float in_ = smoothstep(1.2 / size.y, -1.2 / size.y, p.y - y);
-    vec3 rock = mix(mix(air, cold * 0.6, 0.35), vec3(0.01, 0.007, 0.02) + c1 * 0.012, pow(k, 0.72));
-    // light from behind, fog in the valleys
-    float rim = exp(-(y - p.y) * 55.0) * (1.0 - k) * 0.4;
-    float fog = smoothstep(0.03, 0.27, y - p.y) * (1.0 - k) * (0.5 + 0.5 * noise(vec2(x * 5.0 + time * 0.16, p.y * 9.0)));
-    col = mix(col, mix(rock + warm * rim * 0.45, air * 0.9, fog * 0.62), in_);
-  }
-  float walk = p.x + time * 0.075;
-  float land = -0.43 + 0.045 * noise(vec2(walk * 2.3 + 3.0, 1.0));
-  float wood = firs(vec2(walk + 0.5, p.y - land + 0.03), 0.021, 0.13, 4.0);
-  col = mix(col, vec3(0.004, 0.003, 0.01), max(wood, smoothstep(0.002, -0.002, p.y - land)));
-  return col;
-}`,
-  },
-
   forest: {
     label: "Snowfall",
-    code: `${STARS}${METEOR}${FIRS}
+    code: `
+#define SWAY 0.05
+${STARS}${METEOR}${WIND}${FIRS}
 float flakes(vec2 p, float cells, float fall, float soft, float seed) {
   p.y += time * fall;
-  p.x += 0.045 * sin(time * 0.6 + p.y * 4.0 + seed) + time * fall * 0.35;
+  // large flakes fall faster; gusts push all of them, each one tumbles
+  p.x += 0.03 * sin(time * 1.1 + p.y * 6.0 + seed) + time * fall * 0.35 + fall * 0.45 * sin(time * 0.9 - p.x * 2.2) + fall * 0.3 * sin(time * 0.37);
   vec2 g = p * cells, id = floor(g), f = fract(g) - 0.5;
   float h = hash2(id + seed);
   vec2 o = (vec2(hash2(id + seed + 2.0), hash2(id + seed + 6.0)) - 0.5) * 0.66;
@@ -363,150 +297,6 @@ vec3 color(vec2 p) {
   }
   float snow = flakes(p, 30.0, 0.09, 0.5, 1.0) * 0.5 + flakes(p, 17.0, 0.15, 0.6, 5.0) * 0.7 + flakes(p, 9.0, 0.24, 0.8, 9.0) * 0.55 + flakes(p, 4.6, 0.4, 1.0, 13.0) * 0.28;
   return col + vec3(0.9, 0.93, 1.0) * snow * 0.8;
-}`,
-  },
-
-  deep: {
-    label: "Below the surface",
-    code: `${FBM6}
-vec3 color(vec2 p) {
-  vec3 blue = mix(vec3(0.06, 0.3, 0.85), c1, 0.38);
-  float down = 0.5 - p.y;
-  vec3 col = mix(blue * 0.95, vec3(0.002, 0.006, 0.03) + c1 * 0.008, smoothstep(0.0, 0.95, down));
-  // the surface seen from below
-  float z = 0.13 / max(0.53 - p.y, 0.012);
-  vec2 w = vec2(p.x * z * 3.0, z * 2.6);
-  float net = 1.0 - abs(2.0 * noise(w * 1.6 + time * vec2(0.3, 0.7)) - 1.0);
-  net *= 1.0 - abs(2.0 * noise(w * 2.3 - time * vec2(0.5, 0.3)) - 1.0);
-  col += (blue + 0.35) * pow(net, 2.5) * 1.4 * smoothstep(0.2, 0.02, down);
-  // rays fan out from a point above
-  vec2 d = p - vec2(0.08 + 0.16 * sin(time * 0.21), 0.95);
-  float a = d.x / -d.y;
-  float r1 = noise(vec2(a * 9.0 + time * 0.22, time * 0.34)), r2 = noise(vec2(a * 21.0 - time * 0.34, 4.0 + time * 0.3)), r3 = noise(vec2(a * 4.0, 9.0 + time * 0.2));
-  float rays = smoothstep(0.42, 1.0, r1) * 0.9 + smoothstep(0.5, 1.0, r2) * 0.45;
-  rays *= (0.4 + r3) * exp(-down * 2.1) * exp(-a * a * 0.9);
-  col += (blue * 0.7 + 0.32) * rays * (0.9 + 0.7 * beat);
-  // dust and bubbles in the light
-  for (float i = 0.0; i < 3.0; i++) {
-    float cells = 11.0 + 9.0 * i;
-    vec2 q = p * cells + vec2(sin(time * 0.5 + i + p.y * 3.0) * 0.5, -time * (0.5 + 0.25 * i));
-    vec2 id = floor(q), f = fract(q) - 0.5;
-    float h = hash2(id + i * 7.0);
-    float l = length(f - (vec2(h, hash2(id + 2.0 + i)) - 0.5) * 0.7);
-    col += (blue + 0.3) * smoothstep(0.11 * h, 0.0, l) * step(0.6, h) * (0.14 + rays * 0.9);
-  }
-  float bed = -0.47 + 0.09 * fbm6(vec2(p.x * 1.9, 3.0));
-  return mix(col, vec3(0.001, 0.003, 0.012), smoothstep(0.05, -0.05, p.y - bed));
-}`,
-  },
-
-  earth: {
-    label: "Sunrise in orbit",
-    code: `${STARS}${FBM6}
-vec3 color(vec2 p) {
-  const float R = 1.9;
-  vec2 mid = vec2(0.0, -2.0);
-  float r = length(p - mid), up = r - R;
-  float way = 0.34 * sin(time * 0.07);
-  vec2 sun = vec2(way, sqrt(R * R - way * way) - 2.0);
-  vec3 air = mix(vec3(0.22, 0.45, 1.0), c1, 0.3);
-  float near = exp(-pow((p.x - sun.x) * 1.45, 2.0));
-  vec3 col = (stars(p + time * vec2(0.0, 0.006), 36.0, 0.13) + stars(p + 9.0 + time * vec2(0.0, 0.004), 75.0, 0.16) * 0.5) * vec3(0.9, 0.93, 1.0);
-  col *= 1.0 - 0.75 * near * exp(-abs(up) * 3.0);
-  if (up < 0.0) {
-    // where on the ball are we?
-    vec2 q = p - mid;
-    float z = sqrt(max(R * R - dot(q, q), 0.0));
-    vec2 g = vec2(atan(q.x, z) * 2.6 + time * 0.011, atan(q.y, z) * 2.6 + time * 0.03);
-    float land = fbm6(g * 2.3 + 2.0), cloud = fbm6(g * vec2(4.0, 5.5) + vec2(time * 0.05, 7.0));
-    vec3 ground = mix(vec3(0.004, 0.009, 0.026), vec3(0.016, 0.015, 0.02), smoothstep(0.48, 0.54, land));
-    float light = exp(up * 7.5) * near;
-    ground += air * light * (0.3 + 0.9 * smoothstep(0.5, 0.8, cloud));
-    // cities, only where there is land
-    float town = smoothstep(0.56, 0.78, noise(g * 15.0)) * smoothstep(0.5, 0.56, land);
-    vec2 c = g * 190.0;
-    float lamp = step(0.72, hash2(floor(c))) * smoothstep(0.5, 0.1, length(fract(c) - 0.5));
-    ground += vec3(1.0, 0.64, 0.3) * (town * lamp * 0.9 + town * town * 0.1) * (1.0 - light) * (1.0 - smoothstep(0.5, 0.75, cloud)) * smoothstep(0.0, -0.1, up) * (0.9 + 0.4 * beat);
-    col = ground;
-  }
-  // the thin shell of air
-  float shell = up > 0.0 ? exp(-up * 42.0) : exp(up * 26.0);
-  col += air * shell * (0.16 + 1.25 * near);
-  col += vec3(0.85, 0.93, 1.0) * exp(-abs(up) * 210.0) * (0.06 + 1.6 * near);
-  vec2 d = p - sun;
-  float l = length(d);
-  float glow = 1.0 + 0.45 * beat;
-  col += vec3(1.0, 0.8, 0.62) * (0.5 * exp(-l * 5.5) + 0.9 * exp(-l * 22.0)) * glow;
-  col += vec3(1.0, 0.97, 0.92) * (6.0 * smoothstep(0.016, 0.007, l) + 0.0035 * glow / (abs(d.y) * 7.0 + 0.012) * exp(-abs(d.x) * 9.0) * 0.7 + 0.0035 * glow / (abs(d.x) * 7.0 + 0.012) * exp(-abs(d.y) * 7.0));
-  // reflections inside the lens
-  for (float i = 1.0; i < 4.0; i++) col += mix(c1, c2, i / 3.0) * 0.035 * smoothstep(0.05 * i, 0.045 * i, length(p + d * 0.0 - vec2(0.17 * i, 0.15 * i - 0.1))) * near;
-  return col;
-}`,
-  },
-
-  hole: {
-    label: "Event horizon",
-    code: `
-float dots(vec3 d) {
-  vec2 q = vec2(atan(d.z, d.x) * 22.0, asin(clamp(d.y, -1.0, 1.0)) * 24.0), id = floor(q), f = fract(q) - 0.5;
-  float h = hash2(id + 2.0);
-  return step(0.72, h) * exp(-dot(f, f) * (70.0 + 220.0 * hash2(id))) * (0.3 + hash2(id + 9.0));
-}
-// Clouds of gas in the disk. The inner ones are faster, so a pattern that just
-// turned would wind up into even rings. Two patterns take turns instead: each
-// one lives for a few seconds and is replaced while it cannot be seen.
-float gas(float q, float ang) {
-  float speed = 5.2 * pow(q, -1.5), sum = 0.0;
-  for (float k = 0.0; k < 2.0; k++) {
-    float at = time / 7.0 + k * 0.5, life = fract(at), seed = floor(at) * 7.3 + k * 31.0;
-    float a = ang - speed * (life - 0.5) * 7.0;
-    vec2 r = vec2(cos(a), sin(a));
-    float n = noise(vec2(q * 2.6 + 2.2 * r.x + seed, 2.4 * r.y + seed)) * 0.62 + noise(vec2(q * 7.0 + 4.0 * r.x + seed, 5.0 * r.y)) * 0.38;
-    sum += n * (1.0 - abs(2.0 * life - 1.0));
-  }
-  return smoothstep(0.26, 0.74, sum);
-}
-// light on its way past a black hole with a radius of 1, step by step
-vec3 color(vec2 p) {
-  float tilt = 0.165 + 0.085 * sin(time * 0.11), lean = 0.2 + 0.07 * sin(time * 0.083), turn = time * 0.045;
-  p = mat2(cos(lean), sin(lean), -sin(lean), cos(lean)) * p;
-  vec3 eye = 12.5 * vec3(cos(tilt) * sin(turn), sin(tilt), -cos(tilt) * cos(turn));
-  vec3 f = normalize(-eye), r = normalize(cross(vec3(0.0, 1.0, 0.0), f)), u = cross(f, r);
-  vec3 d = normalize(f * 1.2 + r * p.x + u * (p.y - 0.055));
-  vec3 x = eye, c = cross(x, d), col = vec3(0.0);
-  float h2 = dot(c, c), through = 1.0;
-  bool gone = false;
-  x += d * 5.0;
-  for (int i = 0; i < 110; i++) {
-    float l = length(x);
-    if (l < 1.0) { gone = true; break; }
-    if (l > 16.0) break;
-    float s = clamp(0.085 * l, 0.03, 0.55);
-    if (abs(x.y) < 0.6 && l < 8.0) s = min(s, 0.05 + 0.34 * abs(x.y));
-    vec3 a = -1.5 * h2 * x / (l * l * l * l * l);
-    d += a * s;
-    vec3 n = x + d * s;
-    if (x.y * n.y < 0.0) {
-      // crossing the disk
-      vec3 hit = mix(x, n, x.y / (x.y - n.y));
-      float q = length(hit.xz);
-      if (q > 2.1 && q < 7.4) {
-        float cloud = gas(q, atan(hit.z, hit.x));
-        float band = noise(vec2(q * 7.0, 1.0)) * 0.5 + noise(vec2(q * 19.0, 5.0)) * 0.3 + noise(vec2(q * 2.6, 9.0)) * 0.5;
-        float dense = smoothstep(2.1, 2.7, q) * smoothstep(7.4, 3.6, q) * (0.1 + 1.0 * band * (0.22 + 1.5 * cloud));
-        // what moves towards us is brighter
-        vec3 v = normalize(vec3(-hit.z, 0.0, hit.x));
-        float push = pow(clamp(1.0 / (1.0 + 0.5 * dot(v, normalize(d)) ), 0.5, 2.2), 2.4);
-        float hot = pow(2.6 / q, 1.9);
-        vec3 tone = mix(c1 * 0.8 + c2 * 0.35, vec3(1.0, 0.93, 0.88), clamp(hot * 0.75, 0.0, 1.0));
-        col += through * tone * dense * hot * push * (1.35 + 0.55 * beat);
-        through *= 1.0 - clamp(dense * 0.85, 0.0, 0.92);
-      }
-    }
-    x = n;
-  }
-  if (!gone) col += through * (dots(normalize(d)) * vec3(0.95, 0.95, 1.0) + c1 * 0.006);
-  return col;
 }`,
   },
 
@@ -543,80 +333,6 @@ vec3 color(vec2 p) {
   float s = 1.0 + 0.22 * beat + 0.16 * sin(time * 1.3);
   p += vec2(0.03 * sin(time * 0.08), 0.0);
   col += sun(p, vec2(0.42, 0.37), 1.0 * s, 0.0) + sun(p, vec2(0.63, 0.4), 0.55 * s, 0.0) + sun(p, vec2(-0.22, 0.27), 0.8 + 0.25 * sin(time * 1.9 + 2.0), 0.0) + sun(p, vec2(-0.72, 0.33), 0.6, 0.0) + sun(p, vec2(0.1, -0.02), 0.34, 0.0) + sun(p, vec2(-0.45, 0.05), 0.3, 0.0);
-  return col;
-}`,
-  },
-
-  planet: {
-    label: "Rings",
-    code: `${STARS}${FBM6}
-const float R = 0.335;
-// how much of the ring is here; q: distance from the middle in planet radii
-float ring(float q) {
-  float a = smoothstep(1.22, 1.3, q) * smoothstep(2.32, 2.26, q);
-  a *= 0.45 + 0.45 * noise(vec2(q * 26.0, 2.0)) + 0.3 * noise(vec2(q * 85.0, 7.0));
-  a *= 1.0 - 0.94 * smoothstep(0.035, 0.016, abs(q - 1.97));
-  a *= 1.0 - 0.6 * smoothstep(0.016, 0.004, abs(q - 2.2));
-  return a * (0.35 + 0.65 * smoothstep(1.3, 1.62, q));
-}
-vec3 color(vec2 p) {
-  p -= vec2(0.17, 0.045);
-  vec3 col = (stars(p + time * vec2(0.006, 0.002), 36.0, 0.13) + stars(p + 3.0 + time * vec2(0.004, 0.001), 80.0, 0.16) * 0.5) * vec3(0.93, 0.95, 1.0);
-  col += c1 * 0.025 * fbm6(p * 2.0 + 3.0);
-  float a = -0.42 + 0.05 * sin(time * 0.1);
-  mat2 m = mat2(cos(a), sin(a), -sin(a), cos(a));
-  vec2 q = m * p;
-  vec3 sun = normalize(vec3(-0.82, 0.3, 0.42));
-  vec3 cream = mix(vec3(0.95, 0.84, 0.74), c1 + 0.25, 0.42);
-  float flat_ = 0.27 + 0.07 * sin(time * 0.13); // how far the ring is opened
-  float rq = length(vec2(q.x, q.y / flat_)) / R;
-  float l = length(p), inside = smoothstep(R + 1.0 / size.y, R - 1.0 / size.y, l);
-  float front = step(q.y, 0.0);
-  if (l < R + 0.004) {
-    vec3 n = vec3(q, sqrt(max(R * R - l * l, 0.0))) / R;
-    // tip the ball the same way as the ring
-    float s = flat_, c = sqrt(1.0 - s * s);
-    vec3 g = vec3(n.x, n.y * c + n.z * s, -n.y * s + n.z * c);
-    float lat = g.y, lon = atan(g.x, g.z) + time * 0.14;
-    float swirl = fbm6(vec2(lon * 2.6, lat * 9.0) + 3.0) - 0.5;
-    float band = 0.5 + 0.5 * sin(lat * 21.0 + swirl * 2.6 + 2.0 * sin(lat * 6.0));
-    float fine = fbm6(vec2(lon * 1.4 + swirl, lat * 34.0));
-    vec3 body = mix(cream * vec3(0.62, 0.46, 0.44), cream, 0.25 + 0.6 * band * (0.6 + 0.6 * fine) + 0.22 * fine);
-    body = mix(body, mix(c2, vec3(0.75, 0.4, 0.34), 0.5), 0.3 * smoothstep(0.55, 0.9, 1.0 - band) * fine);
-    vec3 up = vec3(0.0, c, s); // the axis as seen from here
-    vec3 world = vec3(m * vec2(0.0), 0.0) + n;
-    vec3 sq = normalize(vec3(m * sun.xy, sun.z));
-    float light = dot(n, sq);
-    float day = smoothstep(-0.08, 0.5, light);
-    // the ring throws its shadow on the ball
-    float t = -dot(world, up) / dot(sq, up);
-    float shade = t > 0.0 ? ring(length(world + sq * t)) : 0.0;
-    body *= day * (1.0 - 0.72 * shade) * (1.05 + 0.12 * beat);
-    body += mix(c1, cream, 0.4) * pow(1.0 - n.z, 3.2) * (0.1 + 0.6 * smoothstep(-0.1, 0.5, light));
-    col = mix(col, body, inside);
-  }
-  col += c1 * 0.1 * exp(-max(l - R, 0.0) * 20.0) * smoothstep(0.5, -0.9, dot(normalize(p), vec2(0.9, -0.3))) * (1.0 - inside);
-  float ra = ring(rq) * (front > 0.5 ? 1.0 : 1.0 - inside);
-  if (ra > 0.001) {
-    // and the ball throws one on the ring
-    vec2 flat2 = vec2(q.x, q.y / flat_), sd = normalize(m * sun.xy / vec2(1.0, flat_));
-    float along = dot(flat2, sd), off = length(flat2 - sd * along);
-    float dark = smoothstep(R * 1.02, R * 0.94, off) * step(along, 0.0);
-    vec3 ice = mix(cream * 0.85, cream * vec3(0.72, 0.6, 0.6), noise(vec2(rq * 14.0, 4.0)));
-    float grain = 0.74 + 0.5 * noise(vec2(atan(flat2.y, flat2.x) * 34.0 - time * 2.2 / rq, rq * 60.0));
-    col = mix(col, ice * grain * (1.0 - 0.95 * dark) * (0.95 + 0.25 * beat), clamp(ra * 1.1, 0.0, 0.96));
-  }
-  // a small moon on its way around
-  float w = time * 0.22;
-  vec2 o = vec2(cos(w), sin(w) * flat_) * R * 2.75;
-  vec2 e = q - o;
-  float el = length(e), er = 0.024 + 0.004 * -sin(w);
-  float ball = smoothstep(er + 1.0 / size.y, er - 1.0 / size.y, el) * (sin(w) > 0.0 ? 1.0 - inside : 1.0);
-  if (ball > 0.0) {
-    vec3 n = vec3(e, sqrt(max(er * er - el * el, 0.0))) / er;
-    float light = smoothstep(-0.1, 0.7, dot(n, normalize(vec3(m * sun.xy, sun.z))));
-    col = mix(col, cream * (0.03 + 0.95 * light) * (0.75 + 0.4 * noise(e * 260.0)), ball);
-  }
   return col;
 }`,
   },
@@ -691,10 +407,15 @@ vec3 lights(vec2 p) {
     float h = p.y - line;
     float rays = 0.34 + 0.5 * noise(vec2(x * 9.0 + t * 1.5, t)) + 0.42 * noise(vec2(x * 27.0 - t * 2.0, t * 1.6)) + 0.18 * noise(vec2(x * 70.0, t * 2.0));
     float part = smoothstep(0.2, 0.75, noise(vec2(x * 0.95 - t * 0.7, 20.0 + i)));
+    // particles from the sun arrive in waves that run along the curtain
+    float pulse = pow(0.5 + 0.5 * sin(x * 7.0 - time * 1.5 + i * 2.0), 6.0) * smoothstep(0.35, 0.8, noise(vec2(time * 0.22, i * 5.0)));
+    part *= 1.0 + 1.3 * pulse;
     float tall = 0.16 + 0.2 * noise(vec2(x * 2.2 + t, 9.0 + i));
     float glow = h > 0.0 ? exp(-h / tall) * smoothstep(0.0, 0.075, h) : 0.0;
     glow += 0.2 * exp(-abs(h) * 9.0);
-    sum += mix(low, high, smoothstep(0.02, 0.42, h + 0.1 * rays - 0.06)) * glow * rays * rays * part * (1.1 - 0.13 * i);
+    vec3 tone = mix(low, high, smoothstep(0.02, 0.36, h + 0.1 * rays - 0.06));
+    tone = mix(tone, vec3(0.95, 0.12, 0.3), 0.6 * smoothstep(0.34, 0.7, h)); // oxygen, very high up
+    sum += tone * glow * rays * rays * part * (1.1 - 0.13 * i);
   }
   return sum * 1.25 * smoothstep(0.0, 0.1, p.y - H) * (1.0 + 0.4 * beat);
 }

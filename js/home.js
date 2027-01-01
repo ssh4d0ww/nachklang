@@ -1,5 +1,6 @@
 // Home screen: a greeting with the current track, colorful shortcuts to the
 // library and the recently played tracks.
+import { sync } from "./stats.js";
 import { icon } from "./icons.js";
 import { coverTint } from "./color.js";
 import { pickImage } from "./library.js";
@@ -153,7 +154,8 @@ export function createHome(ctx) {
   }
 
   function setStrip(html) {
-    if (el.strip.innerHTML !== html) el.strip.innerHTML = html;
+    if (!el.strip.children.length || !html) el.strip.innerHTML = html;
+    else sync(el.strip, `<div>${html}</div>`);
     el.strip.hidden = !html;
   }
 

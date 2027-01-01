@@ -90,6 +90,7 @@ const images = (big, small) => [{ url: big, width: 640, height: 640 }, { url: sm
 const page = (items, offset = 0, limit = 50) => ({ items: items.slice(offset, offset + limit), total: items.length, offset, limit, next: offset + limit < items.length ? "more" : null });
 
 export function createDemoApi() {
+  const heard = []; // what was played in this demo
   const artists = ALBUMS.map((a, i) => ({ id: `dart${i}`, uri: `spotify:artist:dart${i}`, type: "artist", name: a.artist }));
   const albums = ALBUMS.map((a, i) => ({
     id: `dalb${i}`,
@@ -318,8 +319,9 @@ export function createDemoApi() {
         let at = Math.min(evening.getTime() / 1000, now - 5400);
         for (let k = 12 + Math.floor(rand() * 30); k > 0 && at < now; k--) log.push([Math.floor((at += 150 + rand() * 90)), 200]);
       }
-      return log;
+      return [...log, ...heard];
     },
+    addPlay: (play) => heard.push(play),
     async isSaved(uris) {
       await sleep(80);
       return [].concat(uris).map((u) => s.liked.has(u));

@@ -2741,7 +2741,7 @@ button.row:active {
   transform-origin: bottom;
   animation: grow 0.8s var(--spring) backwards;
   animation-delay: calc(var(--i) * 60ms);
-  transition: background 0.2s;
+  transition: background 0.2s, height 0.6s var(--ease);
 }
 
 .st-day:hover .st-bar {

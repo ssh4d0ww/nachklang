@@ -12,7 +12,8 @@ import { createBeat } from "./beat.js";
 import { autostart, isDesktop, keepInTray, mediaKeys, setupDesktop } from "./desktop.js";
 import { adjust, chosenColors, setupAdjust } from "./adjust.js";
 import { createCinema } from "./cinema.js";
-import { createStats, record } from "./stats.js";
+import { createListening } from "./listening.js";
+import { add, createStats, record } from "./stats.js";
 import { hearts, nudge, rings, setupPlay } from "./play.js";
 import { createSpeaker, levelWanted, setLevelWanted, setSpeakerWanted, speakerWanted } from "./speaker.js";
 import { factsAvailable, factsWanted, knownFacts, lookUp, setFactsWanted, typicalTempo } from "./facts.js";
@@ -165,7 +166,11 @@ const links = createLinks({
 });
 let stars = []; // favorite artists
 
+// the demo only remembers plays until it is closed
+const listening = createListening({ done: (play) => (api?.kind === "demo" ? api.addPlay(play) : add(play)) });
+
 const stats = createStats({
+  live: () => listening.play(),
   api: () => api,
   locked: () => api?.kind === "spotify" && auth.missingScopes(["user-top-read"]).length > 0,
 });
@@ -1782,8 +1787,8 @@ async function learnTaste(playlists) {
 }
 
 // "Recently played" on the home screen, at most once a minute
-async function loadRecent() {
-  if (!api || Date.now() - recentAt < 60000) return;
+async function loadRecent(now = false) {
+  if (!api || (!now && Date.now() - recentAt < 60000)) return;
   recentAt = Date.now();
   const from = api;
   try {
@@ -1803,10 +1808,25 @@ async function loadRecent() {
       showAround();
     }
     if (api.kind === "spotify") record(r?.items || []);
-    home.setStrip(stats.strip());
+    paintTimes();
   } catch {
     /* just a bonus, the section stays hidden */
   }
+}
+
+function paintTimes() {
+  home.setStrip(stats.strip());
+  stats.update();
+}
+
+// counts along every second; the numbers follow every few seconds
+let listened = 0;
+
+function listen() {
+  if (!api) return;
+  const ended = listening.tick({ id: state?.id, duration: state?.duration || 0, position: currentPosition(), playing: !!state?.playing });
+  if (ended) setTimeout(() => loadRecent(true), 8000); // what Spotify knows by then
+  if ((ended || ++listened % 5 === 0) && recentAt && !document.hidden) paintTimes();
 }
 
 // ------------------------------------------------------------------
@@ -2147,6 +2167,7 @@ function bindEvents() {
     cinema.showStyles();
   });
   setInterval(keepGoing, 1000);
+  setInterval(listen, 1000);
   for (const id of ["#btn-cinema", "#dock-cinema"]) $(id).addEventListener("click", () => cinema.show());
   const lucky = $("#hero-surprise");
   lucky.addEventListener("click", () => surprise(lucky));

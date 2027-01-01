@@ -870,6 +870,7 @@ html[data-motion="off"] .echo img {
   border-radius: 9px;
   background: rgb(var(--vivid) / 0.42);
   transform-origin: bottom;
+  transition: height 0.6s var(--ease);
   animation: ws-rise 0.7s var(--spring) backwards;
   animation-delay: calc(var(--i) * 45ms);
 }

@@ -93,6 +93,11 @@
   opacity: calc(var(--shade, 1) * 0.3);
 }
 
+/* places are pictures of their own, they only need very little */
+#cinema:not([data-scene="look"]) > #cinema-shade {
+  opacity: calc(var(--shade, 1) * 0.08 + max(var(--shade, 1) - 1, 0) * 0.35);
+}
+
 .in-cinema {
   background: #000;
 }

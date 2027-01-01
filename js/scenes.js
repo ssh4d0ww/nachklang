@@ -4,6 +4,7 @@
 
 import { MORE } from "./shaders.js";
 import { SCAPES } from "./scapes.js";
+import { WORLDS } from "./worlds.js";
 import { adjust } from "./adjust.js";
 
 const HEAD = `
@@ -188,6 +189,7 @@ vec3 color(vec2 p) {
 
   ...MORE,
   ...SCAPES,
+  ...WORLDS,
 };
 
 const VERTEX = "attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }";
@@ -204,6 +206,10 @@ void main() {
 }`;
 
 // fixed: size of the picture in pixels, otherwise it follows the element
+const FINEST = 1.5;
+const BUDGET = 7.5; // milliseconds the graphics card may take for a picture
+const BEAT = 11.5; // no more than about 80 pictures a second
+
 export function createScenes(canvas, { fixed = null } = {}) {
   let gl = null;
   let parallel = null; // lets the browser compile in the background
@@ -213,9 +219,12 @@ export function createScenes(canvas, { fixed = null } = {}) {
   let time = 20; // not at 0, some scenes need a moment to fill
   let last = 0;
   let hue = 0; // how far the colors have wandered, in radians
-  let scale = 1; // resolution, goes down when the computer cannot keep up
-  let best = 17; // shortest time between two frames, depends on the display
-  let [sum, count, calm, tried, limit] = [0, 0, 0, 0, 1];
+  // Resolution: 1 is every pixel of the display, more is calculated finer than
+  // that and looks cleaner at the edges. See probe() and judge().
+  let scale = 1;
+  let limit = FINEST;
+  let [sum, count] = [0, 0];
+  let drawn = 0; // pictures since the scene has changed
   let colors = null; // current colors, follow the target smoothly
   let target = [[0.6, 0.5, 1], [1, 0.4, 0.7]];
 
@@ -282,9 +291,8 @@ export function createScenes(canvas, { fixed = null } = {}) {
   }
 
   function resize() {
-    // every pixel of the display, up to about four million of them
     const area = canvas.clientWidth * canvas.clientHeight || 1;
-    const k = Math.min(devicePixelRatio || 1, 2, Math.sqrt(4e6 / area)) * scale;
+    const k = Math.min(Math.min(devicePixelRatio || 1, 2) * scale, Math.sqrt(12e6 / area));
     const [w, h] = fixed || [Math.round(canvas.clientWidth * k), Math.round(canvas.clientHeight * k)];
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
@@ -321,33 +329,50 @@ export function createScenes(canvas, { fixed = null } = {}) {
     return dt;
   }
 
-  // Can the computer keep up? Looks at the average of many frames, so that a
-  // single hiccup changes nothing, and tries more pixels again later.
+  // Measures how long the graphics card really takes for one picture and picks
+  // the finest resolution that fits. Reading a pixel waits until it is done.
+  const pixel = new Uint8Array(4);
+  const wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+
+  function probe(beat) {
+    wait();
+    const from = performance.now();
+    draw(active, beat);
+    wait();
+    const full = (performance.now() - from) / (scale * scale); // at every pixel of the display
+    const fits = Math.sqrt(BUDGET / Math.max(full, 0.1));
+    scale = Math.min(limit, FINEST, Math.max(full > 30 ? 0.45 : 0.75, fits));
+  }
+
+  // The second look: if pictures come too late for a while, go down a step.
   function judge(dt) {
-    if (dt > 400 || fixed) return;
-    if (dt > 4) best = Math.min(17, best + 0.01, Math.max(dt, 5));
+    if (dt > 400) return;
     sum += dt;
     if (++count < 50 && sum < 1500) return;
     const average = sum / count;
     sum = count = 0;
-    if (average > (best < 11 ? 15 : 23)) {
-      if (scale === tried) limit = scale * 0.9; // the last step up was too much
-      scale = Math.max(average > 45 ? 0.45 : 0.7, scale * (average > 45 ? 0.7 : 0.85));
-      calm = 0;
-    } else if (scale < limit && ++calm > 7) {
-      scale = tried = Math.min(limit, scale * 1.15);
-      calm = 0;
-    }
+    if (average > 22) limit = scale = Math.max(average > 45 ? 0.45 : 0.7, scale * (average > 45 ? 0.7 : 0.85));
   }
 
   // true if something was drawn
   function frame({ beat = 0, moving = true }) {
     if (!gl || !wanted || gl.isContextLost()) return false;
-    if (wanted !== active && isReady(wanted)) active = wanted;
+    if (wanted !== active && isReady(wanted)) {
+      active = wanted;
+      limit = FINEST;
+      scale = Math.min(scale, 1);
+      drawn = sum = count = 0;
+    }
     if (!active) return false;
+    if (last && performance.now() - last < BEAT) return true; // very fast displays: every second picture
     const dt = step(moving);
-    judge(dt);
-    draw(active, beat);
+    // not at once: the first pictures also load the shader, and a graphics card
+    // that was asleep needs a moment
+    if (!fixed && [6, 45, 200].includes(++drawn)) probe(beat);
+    else {
+      if (drawn > 50 && !fixed) judge(dt);
+      draw(active, beat);
+    }
     return true;
   }
 
@@ -361,5 +386,5 @@ export function createScenes(canvas, { fixed = null } = {}) {
 
   const rest = () => (last = 0);
 
-  return { set, setColors, frame, snap, step, rest };
+  return { set, setColors, frame, snap, step, rest, scale: () => scale };
 }
