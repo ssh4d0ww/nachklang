@@ -1,12 +1,13 @@
 // Nachklang service worker: makes the app files available offline.
 // Always try the network first (so updates arrive immediately) and only
 // fall back to the cache when offline. Spotify requests never use the cache.
-const CACHE = "nachklang-v19";
+const CACHE = "nachklang-v20";
 const SHELL = [
   "./",
   "index.html",
   "css/app.css",
   "css/design.css",
+  "css/cinema.css",
   "js/app.js",
   "js/api.js",
   "js/auth.js",
@@ -27,12 +28,15 @@ const SHELL = [
   "js/log.js",
   "js/looks.js",
   "js/motion.js",
+  "js/picker.js",
   "js/play.js",
   "js/radio.js",
+  "js/scapes.js",
   "js/scenes.js",
   "js/scroll.js",
   "js/shaders.js",
   "js/speaker.js",
+  "js/stages.js",
   "js/stats.js",
   "js/store.js",
   "js/taste.js",
@@ -40,6 +44,9 @@ const SHELL = [
   "js/titles.js",
   "js/ui.js",
   "fonts/onest-latin-wght-normal.woff2",
+  "fonts/fraunces-latin-wght-normal.woff2",
+  "fonts/fraunces-latin-wght-italic.woff2",
+  "fonts/barlow-condensed-latin-600-normal.woff2",
   "manifest.webmanifest",
   "icons/icon-192.png",
   "icons/icon-512.png",

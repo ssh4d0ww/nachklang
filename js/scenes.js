@@ -3,6 +3,7 @@
 // They all get the same inputs, so a new scene only needs a new entry below.
 
 import { MORE } from "./shaders.js";
+import { SCAPES } from "./scapes.js";
 
 const HEAD = `
 precision highp float;
@@ -147,47 +148,6 @@ vec3 color(vec2 p) {
 }`,
   },
 
-  aurora: {
-    label: "Northern lights",
-    code: `
-float ridge(float x) { return 0.05 * noise(vec2(x * 3.0, 1.0)) + 0.09 * noise(vec2(x * 1.3 + 4.0, 7.0)) + 0.012 * noise(vec2(x * 22.0, 3.0)); }
-
-vec3 heaven(vec2 p) {
-  vec3 col = mix(vec3(0.012, 0.018, 0.045), vec3(0.002, 0.003, 0.014), clamp(p.y * 1.6 + 0.3, 0.0, 1.0));
-  vec2 g = p * 90.0, id = floor(g);
-  float s = hash2(id);
-  vec2 off = (vec2(hash2(id + 2.7), hash2(id + 8.1)) - 0.5) * 0.6;
-  col += step(0.955, s) * smoothstep(0.1 + 0.2 * hash2(id + 5.5), 0.0, length(fract(g) - 0.5 - off)) * (0.2 + 0.6 * noise(vec2(time * 1.5, s * 90.0)));
-  for (int i = 0; i < 4; i++) {
-    float k = float(i);
-    float t = time * (0.05 + k * 0.013);
-    float line = 0.02 + k * 0.075 + (fbm(vec2(p.x * 1.15 + k * 3.1 + t, t * 0.9 + k)) - 0.5) * 0.5;
-    float y = p.y - line;
-    float folds = 0.3 + 0.7 * fbm(vec2(p.x * 9.0 + sin(p.x * 3.0 + t * 5.0) * 1.4 + k * 9.0, time * 0.22 + k));
-    float rays = 0.7 + 0.3 * noise(vec2(p.x * 46.0 + k * 11.0 + t * 9.0, time * 0.5));
-    float curtain = smoothstep(-0.015, 0.025, y) * exp(-max(y, 0.0) * (4.4 - k * 0.45));
-    vec3 tone = mix(c1, c2, clamp(y * 2.6 + k * 0.18, 0.0, 1.0));
-    col += tone * curtain * folds * rays * (0.62 - k * 0.09) * (0.85 + 0.55 * beat);
-  }
-  return col;
-}
-
-vec3 color(vec2 p) {
-  float water = -0.24;
-  if (p.y > water) {
-    float land = water + ridge(p.x);
-    vec3 col = heaven(p);
-    return mix(vec3(0.003, 0.005, 0.012) + c1 * 0.012, col, smoothstep(land, land + 0.004, p.y));
-  }
-  // lake: the sky upside down with waves
-  float d = water - p.y;
-  vec2 q = vec2(p.x + (noise(vec2(p.x * 14.0, d * 90.0 - time * 1.3)) - 0.5) * (0.008 + d * 0.09), water + d * (1.05 + 0.5 * noise(vec2(p.x * 5.0, d * 60.0 + time))));
-  float land = water + ridge(q.x);
-  vec3 col = mix(vec3(0.003, 0.005, 0.012), heaven(q), smoothstep(land, land + 0.012, q.y));
-  return col * (0.62 - d * 0.75) + c1 * 0.05 * exp(-d * 50.0);
-}`,
-  },
-
   stars: {
     label: "Star flight",
     code: `
@@ -225,6 +185,7 @@ vec3 color(vec2 p) {
   },
 
   ...MORE,
+  ...SCAPES,
 };
 
 const VERTEX = "attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }";

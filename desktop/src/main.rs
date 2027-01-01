@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod facts;
+mod keys;
 mod links;
 mod login;
 
@@ -69,6 +70,7 @@ fn main() {
         // must be the first plugin: a second start only shows the open window
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show(app)))
         .plugin(tauri_plugin_opener::init())
+        .plugin(keys::plugin())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -76,7 +78,7 @@ fn main() {
                 .build(),
         )
         .manage(login::Login::default())
-        .invoke_handler(tauri::generate_handler![facts::track_facts, login::login_listen, login::login_wait, facts::similar_songs, links::link_card])
+        .invoke_handler(tauri::generate_handler![facts::track_facts, login::login_listen, login::login_wait, facts::similar_songs, links::link_card, keys::media_keys])
         .setup(|app| {
             tray(app)?;
             Ok(())

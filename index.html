@@ -17,6 +17,7 @@
   <link rel="preload" href="fonts/onest-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/design.css">
+  <link rel="stylesheet" href="css/cinema.css">
 </head>
 <body>
   <div id="backdrop" aria-hidden="true">
@@ -300,29 +301,34 @@
 
   <section id="cinema" aria-label="Cinema mode" hidden>
     <canvas id="cinema-canvas"></canvas>
+    <div id="cinema-stage"></div>
     <div class="cinema-top cinema-ui">
-      <button class="icon-btn" id="cinema-close" aria-label="Leave cinema mode"><i data-icon="down"></i></button>
-      <span class="cinema-space"></span>
-      <button class="icon-btn" id="cinema-look" aria-label="Look and layout"><i data-icon="sparkle"></i></button>
+      <button class="icon-btn" id="cinema-look" aria-label="All styles"><i data-icon="sparkle"></i></button>
       <button class="icon-btn" id="cinema-full" aria-label="Full screen"><i data-icon="expand"></i></button>
+      <button class="icon-btn" id="cinema-close" aria-label="Leave cinema mode"><i data-icon="down"></i></button>
     </div>
-    <div class="cinema-stage">
-      <div class="cinema-row" id="cinema-row"><div class="cinema-disc" aria-hidden="true"><i id="cinema-label"></i></div></div>
-      <div class="cinema-text">
-        <time id="cinema-clock"></time>
-        <h2 id="cinema-title"></h2>
-        <p id="cinema-artist"></p>
-        <div class="cinema-controls cinema-ui">
-          <button class="icon-btn" id="cinema-prev" aria-label="Previous"><i data-icon="prev"></i></button>
-          <button class="dock-play" id="cinema-play" aria-label="Play or pause">
-            <span class="when-paused"><i data-icon="play"></i></span>
-            <span class="when-playing"><i data-icon="pause"></i></span>
-          </button>
-          <button class="icon-btn" id="cinema-next" aria-label="Next"><i data-icon="next"></i></button>
-        </div>
-      </div>
+    <div class="cinema-bottom cinema-ui">
+      <button class="icon-btn" id="cinema-prev" aria-label="Previous"><i data-icon="prev"></i></button>
+      <button class="dock-play" id="cinema-play" aria-label="Play or pause">
+        <span class="when-paused"><i data-icon="play"></i></span>
+        <span class="when-playing"><i data-icon="pause"></i></span>
+      </button>
+      <button class="icon-btn" id="cinema-next" aria-label="Next"><i data-icon="next"></i></button>
     </div>
     <div class="cinema-progress"><div class="progress-fill" id="cinema-fill"></div></div>
+    <div id="picker" role="dialog" aria-label="All styles" hidden>
+      <div class="pk-head">
+        <h3>All styles</h3>
+        <div class="segmented">
+          <button data-show="styles" class="is-active">Styles</button>
+          <button data-show="scenes">Scenes</button>
+          <button data-show="layouts">Layouts</button>
+        </div>
+        <button class="pk-shuffle" id="picker-shuffle" role="switch" aria-checked="false">New style for every song<span class="switch"></span></button>
+        <button class="icon-btn" id="picker-close" aria-label="Close"><i data-icon="close"></i></button>
+      </div>
+      <div class="pk-grid"></div>
+    </div>
   </section>
 
   <div id="scrim" hidden></div>
@@ -410,6 +416,7 @@
       <div class="set-box">
         <button class="set-row" id="btn-tray" role="switch" aria-checked="false" hidden><span class="set-icon" style="--h:35"><i data-icon="tray"></i></span><span class="set-text">Keep running in the tray<small>Closing the window only hides it</small></span><span class="switch"></span></button>
         <button class="set-row" id="btn-autostart" role="switch" aria-checked="false" hidden><span class="set-icon" style="--h:95"><i data-icon="power"></i></span><span class="set-text">Start with Windows</span><span class="switch"></span></button>
+        <button class="set-row" id="btn-keys" role="switch" aria-checked="false" hidden><span class="set-icon" style="--h:265"><i data-icon="play"></i></span><span class="set-text">Media keys everywhere<small>Previous, pause and next also work in other windows</small></span><span class="switch"></span></button>
         <button class="set-row" id="btn-report"><span class="set-icon" style="--h:200"><i data-icon="link"></i></span><span class="set-text">Copy a report<small>What happened to the music lately, for finding mistakes</small></span></button>
         <button class="set-row" id="btn-reload"><span class="set-icon" style="--h:240"><i data-icon="reload"></i></span><span class="set-text">Reload</span><i data-icon="chevron" class="set-chev"></i></button>
       </div>
@@ -421,14 +428,9 @@
     <div class="sheet-grip"></div>
     <div class="side-head">
       <h3>Look</h3>
-      <div class="segmented looks-tabs">
-        <button data-show="look" class="is-active">Look</button>
-        <button data-show="layout">Layout</button>
-      </div>
       <button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button>
     </div>
     <div class="looks" id="looks"></div>
-    <div class="looks" id="layouts" hidden></div>
   </section>
 
   <section class="sheet panel" id="sheet-theme" aria-label="Theme">

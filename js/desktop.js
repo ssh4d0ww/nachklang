@@ -7,6 +7,7 @@ const T = window.__TAURI__;
 export const isDesktop = !!T;
 
 const KEEP_KEY = "nk.keepInTray";
+const KEYS_KEY = "nk.mediaKeys";
 
 export const listenForLogin = () => T.core.invoke("login_listen");
 export const trackFacts = (ids) => T.core.invoke("track_facts", { ids });
@@ -44,6 +45,7 @@ export function setupDesktop(actions) {
   });
 
   T.event.listen("tray", ({ payload }) => actions[payload]?.());
+  if (store.get(KEYS_KEY) !== "off") T.core.invoke("media_keys", { on: true }).catch(() => {});
 
   // no browser behavior in an app
   document.addEventListener("contextmenu", (e) => {
@@ -54,6 +56,15 @@ export function setupDesktop(actions) {
 export const keepInTray = {
   get: async () => store.get(KEEP_KEY) === "on",
   set: async (on) => store.set(KEEP_KEY, on ? "on" : "off"),
+};
+
+// previous, play/pause and next on the keyboard, in every window
+export const mediaKeys = {
+  get: async () => store.get(KEYS_KEY) !== "off",
+  set: async (on) => {
+    store.set(KEYS_KEY, on ? "on" : "off");
+    await T.core.invoke("media_keys", { on });
+  },
 };
 
 export const autostart = {

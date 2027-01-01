@@ -9,7 +9,7 @@ import { icon, deviceIcon, hydrateIcons } from "./icons.js";
 import { createLibrary } from "./library.js";
 import { createHome } from "./home.js";
 import { createBeat } from "./beat.js";
-import { autostart, isDesktop, keepInTray, setupDesktop } from "./desktop.js";
+import { autostart, isDesktop, keepInTray, mediaKeys, setupDesktop } from "./desktop.js";
 import { createCinema } from "./cinema.js";
 import { createStats, record } from "./stats.js";
 import { hearts, nudge, rings, setupPlay } from "./play.js";
@@ -176,7 +176,7 @@ const cinema = createCinema({
   toast: (t) => toast(t),
 });
 
-const looks = createLooks({ canvas: $("#look-canvas"), heroCanvas: $("#hero-canvas"), sheet: $("#sheet-looks"), cinema });
+const looks = createLooks({ canvas: $("#look-canvas"), heroCanvas: $("#hero-canvas"), sheet: $("#sheet-looks") });
 
 // the same API for everything that can wait
 let patient = null;
@@ -240,7 +240,7 @@ async function init() {
   setupTips();
   createThemePicker({ root: $("#theme-picker"), onPick: applyTheme });
   applyTheme();
-  setupDesktop({ toggle: () => togglePlay(), next: () => skip(1), previous: () => skip(-1) });
+  setupDesktop({ toggle: () => press("play"), next: () => press("next"), previous: () => press("prev") });
   registerServiceWorker();
 
   try {
@@ -436,6 +436,7 @@ function normalize(raw) {
     uri: item.uri,
     name: item.name,
     artists: episode ? item.show?.name || "" : (item.artists || []).map((a) => a.name).join(", "),
+    album: item.album?.name || "",
     cover: pickImage(images, 640),
     duration: item.duration_ms || 0,
     progress: raw.progress_ms || 0,
@@ -824,7 +825,11 @@ let upcoming = []; // tracks from the queue, the next one first
 let trail = []; // tracks played before, the latest one last
 let plan = null; // similar songs for when the queue ends: { id, list, sent }
 
-const small = (item) => item && { id: item.id, cover: normalize({ item }).cover };
+const small = (item) => {
+  if (!item) return item;
+  const t = normalize({ item });
+  return { id: item.id, name: t.name, artists: t.artists, cover: t.cover };
+};
 
 function showAround() {
   const next = upcoming.length ? upcoming : (plan?.id === state?.id && plan?.list) || [];
@@ -1059,7 +1064,7 @@ function tick() {
   requestAnimationFrame(tick);
   if (!state?.id) return;
   const hit = beat.frame(currentPosition(), { playing: state.playing, visible: !cinema.isOpen() && el.player.classList.contains("np-open") });
-  cinema.frame({ beat: hit, playing: state.playing });
+  cinema.frame({ beat: hit, playing: state.playing, position: currentPosition() });
   const npOpen = el.player.classList.contains("np-open");
   const atHome = !document.hidden && !el.home.hidden && !cinema.isOpen() && !npOpen && scroller().scrollTop < 320;
   looks.frame({ beat: hit, playing: state.playing, visible: npOpen && !cinema.isOpen(), atHome });
@@ -1193,6 +1198,25 @@ async function jump(n) {
     quietUntil = 0;
     refresh();
   }
+}
+
+// The button that is on screen does it, so that every key also shows.
+function press(name) {
+  if (!state?.id) return;
+  const where = cinema.isOpen() ? "cinema" : el.player.classList.contains("np-open") ? "btn" : "dock";
+  $(`#${where}-${name}`).click();
+}
+
+// Like in every player: first to the start of the song, and when it has only
+// just begun, to the one before.
+let backAt = 0;
+
+async function back() {
+  if (!state?.id) return;
+  const again = performance.now() - backAt < 2500;
+  backAt = performance.now();
+  if (again || currentPosition() < 3500) return skip(-1);
+  return seekTo(0);
 }
 
 async function skip(dir) {
@@ -2056,7 +2080,8 @@ function bindEvents() {
       const b = $(`#${where}-${name}`);
       b.addEventListener("click", () => {
         nudge(b, dir);
-        skip(dir);
+        if (dir < 0) back();
+        else skip(1);
       });
     }
     const play = $(`#${where}-play`);
@@ -2065,7 +2090,7 @@ function bindEvents() {
       togglePlay();
     });
   }
-  for (const id of ["#btn-look", "#cinema-look", "#hero-look"]) $(id).addEventListener("click", (e) => {
+  for (const id of ["#btn-look", "#hero-look"]) $(id).addEventListener("click", (e) => {
     looks.prepare(state?.cover);
     openSheet($("#sheet-looks"), e.currentTarget);
   });
@@ -2187,7 +2212,7 @@ function bindEvents() {
   el.speaker.addEventListener("click", toggleSpeaker);
   document.addEventListener("pointerdown", () => speaker.unlock());
   if (isDesktop) {
-    for (const [sel, option] of [["#btn-tray", keepInTray], ["#btn-autostart", autostart]]) {
+    for (const [sel, option] of [["#btn-tray", keepInTray], ["#btn-autostart", autostart], ["#btn-keys", mediaKeys]]) {
       const b = $(sel);
       const paint = (on) => b.setAttribute("aria-checked", String(on));
       b.hidden = false;
@@ -2230,6 +2255,7 @@ function bindEvents() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (openSheetEl) closeSheet();
+      else if (cinema.pickerOpen()) cinema.closePicker();
       else if (cinema.isOpen()) cinema.hide();
       else closePlayer();
     }
@@ -2247,6 +2273,12 @@ function bindEvents() {
       closeSheet();
       if (cinema.isOpen()) cinema.hide();
       else cinema.show();
+    }
+    // the keys with the music symbols on many keyboards
+    const key = { F7: "prev", F8: "play", F9: "next" }[e.key];
+    if (key && !el.player.hidden && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+      e.preventDefault();
+      if (!e.repeat) press(key);
     }
     if (e.code === "Space" && !el.player.hidden && !/INPUT|BUTTON/.test(document.activeElement?.tagName)) {
       e.preventDefault();

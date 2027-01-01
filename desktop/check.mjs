@@ -96,10 +96,44 @@ await page.click("#btn-demo");
 await page.waitForTimeout(4000);
 await page.screenshot({ path: `${out}/app.png` });
 console.log("greeting:", await page.innerText("#greeting"), "| track:", await page.innerText("#dock-title"));
+// the media keys of a real keyboard, while another window may be in front
+const press = (code) => execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -Name K -Namespace N -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte b, byte s, uint f, System.UIntPtr e);'; [N.K]::keybd_event(${code}, 0, 1, [UIntPtr]::Zero); [N.K]::keybd_event(${code}, 0, 3, [UIntPtr]::Zero)`]);
+const heard = () => page.evaluate(() => `${document.documentElement.classList.contains("music-on") ? "plays" : "paused"} ${document.querySelector("#dock-title").textContent}`);
+console.log("media keys held:", await ask("media_keys", { on: true }));
+await page.evaluate(() => window.__TAURI__.event.listen("tray", ({ payload }) => (window.keys ||= []).push(payload)));
+const keys = [await heard()];
+for (const code of [0xb3, 0xb3, 0xb0, 0xb1]) {
+  press(code);
+  await page.waitForTimeout(1500);
+  keys.push(await heard());
+}
+console.log("media keys:", keys.join(" > "), "| events:", JSON.stringify(await page.evaluate(() => window.keys)));
+// does the graphics driver of Windows understand every scene?
+console.log(
+  "scenes:",
+  await page.evaluate(async () => {
+    const { SCENES, createScenes } = await import("./js/scenes.js");
+    const s = createScenes(document.createElement("canvas"), { fixed: [64, 40] });
+    const bad = [];
+    const from = performance.now();
+    for (const name of Object.keys(SCENES)) {
+      const t = performance.now();
+      while (!s.snap(name, 0.5) && performance.now() - t < 30000) await new Promise((r) => setTimeout(r, 30));
+      if (performance.now() - t > 30000) bad.push(name);
+    }
+    return `${Object.keys(SCENES).length}, failed: ${bad.join(", ") || "none"}, ${Math.round(performance.now() - from)} ms`;
+  })
+);
 await page.click("#dock-cinema");
 await page.waitForTimeout(4000);
 await page.screenshot({ path: `${out}/cinema.png` });
 console.log("cinema:", await page.isVisible("#cinema"), await page.getAttribute("#cinema", "data-scene"));
+await page.click("#cinema-look");
+await page.waitForTimeout(9000);
+await page.screenshot({ path: `${out}/styles.png` });
+await page.click(".pk-item[data-key=hole]");
+await page.waitForTimeout(4000);
+await page.screenshot({ path: `${out}/hole.png` });
 await page.keyboard.press("Escape");
 await page.click("#week-strip");
 await page.waitForTimeout(1500);

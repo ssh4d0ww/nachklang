@@ -1,29 +1,18 @@
 // Looks: a living background behind the full player and in the card on the home
-// screen, and the window to pick one (also used by the cinema mode, together with its layouts). Every preview
-// shows the real thing, drawn small.
+// screen, and the window to pick one. Every preview shows the real thing, drawn
+// small. The cinema mode has its own window (js/picker.js).
 import { SCENES, createScenes } from "./scenes.js";
 import { motionOn } from "./motion.js";
 import { store } from "./store.js";
-import { glide } from "./ui.js";
 
 const KEY = "nk.look";
 const SIZE = [224, 140];
 
-export const LAYOUTS = {
-  covers: "Covers",
-  corner: "Corner",
-  magazine: "Magazine",
-  record: "Record",
-  clock: "Clock",
-  poster: "Poster",
-};
-
-export function createLooks({ canvas, heroCanvas, sheet, cinema }) {
+export function createLooks({ canvas, heroCanvas, sheet }) {
   const root = document.documentElement;
   const scenes = createScenes(canvas);
   const hero = createScenes(heroCanvas);
-  const tabs = sheet.querySelector(".looks-tabs");
-  const grids = { look: sheet.querySelector("#looks"), layout: sheet.querySelector("#layouts") };
+  const grid = sheet.querySelector("#looks");
   const small = document.createElement("canvas");
   const mini = createScenes(small, { fixed: SIZE });
   const names = Object.keys(SCENES);
@@ -36,62 +25,34 @@ export function createLooks({ canvas, heroCanvas, sheet, cinema }) {
   let open = false;
 
   const calm = `<button data-look="calm"><span class="lk lk-calm"><img alt=""></span><span>Calm</span></button>`;
-  grids.look.innerHTML = calm + names.map((k) => `<button data-look="${k}"><span class="lk"><canvas width="${SIZE[0]}" height="${SIZE[1]}"></canvas><img alt=""></span><span>${SCENES[k].label}</span></button>`).join("");
-  grids.layout.innerHTML = Object.entries(LAYOUTS)
-    .map(([k, label]) => `<button data-layout="${k}"><span class="lk ly" data-ly="${k}"><canvas width="${SIZE[0]}" height="${SIZE[1]}"></canvas><b class="ly-disc"></b><img alt=""><img alt=""><img alt=""><i class="ly-time"></i><i class="ly-text"></i></span><span>${label}</span></button>`)
-    .join("");
+  grid.innerHTML = calm + names.map((k) => `<button data-look="${k}"><span class="lk"><canvas width="${SIZE[0]}" height="${SIZE[1]}"></canvas><img alt=""></span><span>${SCENES[k].label}</span></button>`).join("");
   previews = [...sheet.querySelectorAll("[data-look] canvas")].map((c) => ({ name: c.closest("button").dataset.look, ctx: c.getContext("2d") }));
-  const layoutCtx = [...grids.layout.querySelectorAll("canvas")].map((c) => c.getContext("2d"));
 
   function paint() {
-    const inCinema = cinema.isOpen();
-    const now = inCinema ? cinema.scene() : look;
-    for (const b of grids.look.children) {
-      b.setAttribute("aria-pressed", String(b.dataset.look === now));
-      if (b.dataset.look === "calm") b.hidden = inCinema;
-    }
-    for (const b of grids.layout.children) b.setAttribute("aria-pressed", String(b.dataset.layout === cinema.layout()));
-  }
-
-  function tab(name) {
-    for (const b of tabs.querySelectorAll("button")) b.classList.toggle("is-active", b.dataset.show === name);
-    glide(tabs, "looks");
-    grids.look.hidden = name !== "look";
-    grids.layout.hidden = name !== "layout";
+    for (const b of grid.children) b.setAttribute("aria-pressed", String(b.dataset.look === look));
   }
 
   // call before the window opens
   function prepare(cover) {
-    tabs.hidden = !cinema.isOpen();
     for (const img of sheet.querySelectorAll(".lk img")) {
       if (cover) img.src = cover;
       else img.removeAttribute("src");
     }
     paint();
-    if (!cinema.isOpen()) tab("look");
   }
 
   function pick(name) {
-    if (cinema.isOpen()) cinema.setScene(name);
-    else {
-      look = name;
-      store.set(KEY, name);
-      drawn = heroDrawn = false;
-      apply();
-      if (motionOn()) for (const c of [canvas, heroCanvas]) c.animate([{ opacity: 0 }, {}], { duration: 700, easing: "ease-out" });
-    }
+    look = name;
+    store.set(KEY, name);
+    drawn = heroDrawn = false;
+    apply();
+    if (motionOn()) for (const c of [canvas, heroCanvas]) c.animate([{ opacity: 0 }, {}], { duration: 700, easing: "ease-out" });
     paint();
   }
 
   sheet.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-look], [data-layout], [data-show]");
-    if (!b) return;
-    if (b.dataset.look) pick(b.dataset.look);
-    else if (b.dataset.show) tab(b.dataset.show);
-    else {
-      cinema.setLayout(b.dataset.layout);
-      paint();
-    }
+    const b = e.target.closest("[data-look]");
+    if (b) pick(b.dataset.look);
   });
 
   function apply() {
@@ -104,10 +65,6 @@ export function createLooks({ canvas, heroCanvas, sheet, cinema }) {
   // two previews per frame, one after the other, so it costs next to nothing
   function drawPreviews(beat, moving) {
     mini.step(moving);
-    if (!grids.layout.hidden) {
-      if (turn++ % 3 === 0 && mini.snap(cinema.scene(), beat)) for (const c of layoutCtx) c.drawImage(small, 0, 0);
-      return;
-    }
     for (let i = 0; i < 2; i++) {
       const p = previews[turn++ % previews.length];
       if (mini.snap(p.name, beat)) {
