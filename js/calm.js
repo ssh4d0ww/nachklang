@@ -2,7 +2,7 @@
 // slowly and leave room for the ones that keep the music going. What is already
 // known (js/cache.js) costs nothing and is not slowed down. hurry(): somebody
 // is waiting after all.
-import { pace, total } from "./gate.js";
+import { pace, strained, total } from "./gate.js";
 
 const AT_ONCE = 2;
 const GAP = 900; // milliseconds between two questions
@@ -26,6 +26,11 @@ export function calm(api) {
       }
       const before = total();
       const { run, resolve, reject } = line.shift();
+      // Spotify has closed something: only ask if somebody is waiting for it
+      if (strained() && now >= urgent) {
+        reject(Object.assign(new Error("Spotify wants a break."), { status: 429 }));
+        continue;
+      }
       running++;
       run()
         .then(resolve, reject)

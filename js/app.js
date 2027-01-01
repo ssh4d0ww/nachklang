@@ -656,7 +656,7 @@ function nextLook() {
   const shown = document.visibilityState === "visible";
   if (api?.kind === "demo") return 2000;
   if (isOwnDevice(state?.device) && !state.inactive) return 5000; // costs no request
-  const closed = gate.closedUntil();
+  const closed = gate.until("player");
   if (closed) return Math.min(closed - Date.now() + 500, 3600e3);
   if (state?.playing) {
     const left = Math.max(0, state.duration - currentPosition()) + 900; // the next song
@@ -1650,10 +1650,14 @@ let recentContext = new Map();
 async function playBody(body) {
   let id = deviceId();
   if (!id) {
-    const d = await api.devices();
-    const target = fallbackDevice(d?.devices || []) || d?.devices?.[0];
-    if (!target) throw Object.assign(new Error("No device found. Open Spotify on a device."), { status: 404 });
-    id = target.id;
+    const mine = speaker.status().id;
+    // while Spotify does not tell which devices there are: play it here
+    const d = mine && gate.until("player") ? null : await api.devices().catch((e) => {
+      if (e.status === 429 && mine) return null;
+      throw e;
+    });
+    id = (d ? fallbackDevice(d.devices || []) || d.devices?.[0] : { id: mine })?.id;
+    if (!id) throw Object.assign(new Error("No device found. Open Spotify on a device."), { status: 404 });
   }
   await api.play(id, body);
   settle([400, 1200, 2500]);
@@ -1692,8 +1696,15 @@ async function openDevices(opts = {}) {
   if (openSheetEl !== el.devices) return;
   el.deviceList.innerHTML = skeleton(3);
   try {
-    const d = await api.devices();
+    const mine = speaker.status().id;
+    let closed = null;
+    const d = await api.devices().catch((e) => {
+      if (e.status !== 429 || !mine) throw e;
+      closed = e;
+      return { devices: [{ id: mine, name: "Nachklang", type: "Computer", is_active: isOwnDevice(state?.device) && !state.inactive }] };
+    });
     const list = d?.devices || [];
+    const note = closed ? `<li class="list-empty">Spotify shows the other devices again from about <b>${esc(gate.clock(Date.now() + closed.retryAfter * 1000))}</b>. Until then you can choose Nachklang in Spotify itself.</li>` : "";
     el.deviceList.innerHTML = list.length
       ? list
           .map(
@@ -1703,7 +1714,7 @@ async function openDevices(opts = {}) {
               <div class="row-sub">${x.is_active ? (state?.playing ? "Playing" : "Active") : typeLabel(x.type)}</div></span>
             </button></li>`
           )
-          .join("")
+          .join("") + note
       : `<li class="list-empty">No device found.<br>Open Spotify on your phone or computer.</li>`;
   } catch (e) {
     el.deviceList.innerHTML = `<li class="list-empty">${e.status === 429 ? `<b>Spotify is taking a break from Nachklang</b><br>It got too many questions and only answers again from about <b>${esc(gate.clock(Date.now() + e.retryAfter * 1000))}</b>. Until then use Spotify itself, your music is not affected.` : esc(e.message)}</li>`;
@@ -1912,6 +1923,11 @@ function paintLimit() {
   const until = api?.kind === "spotify" ? gate.closedUntil() : 0;
   const box = $("#limit");
   box.hidden = !until;
+  const commands = !gate.until("controls");
+  $("#limit-text").textContent = commands ? "Spotify does not show Nachklang other devices," : "Spotify is taking a break from Nachklang,";
+  $("#limit-tip").textContent = commands
+    ? "Spotify limits how much an app may ask. Starting and controlling music still works, only what plays on other devices is hidden for now. Music that plays on Nachklang itself is not affected."
+    : "Spotify limits how much an app may ask, and that limit was reached. New songs can only be started in Spotify itself for now. Choose Nachklang as the device there: then pause, skip, the cinema and your listening time work here as usual.";
   if (until) $("#limit-time").textContent = `${gate.isTold() ? "until" : "next try at"} ${gate.clock(until)}`;
   else if (limited) {
     startPolling();

@@ -8,6 +8,7 @@ import { log } from "./log.js";
 
 const KEY = "nk.gate";
 const COUNT = "nk.asked";
+const LONG = 120; // seconds; such long breaks only ever concern one kind of question
 const STEPS = [30, 120, 300, 900, 1800, 3600]; // seconds to wait if Spotify names no time
 
 const read = (key) => {
@@ -20,6 +21,11 @@ const read = (key) => {
 
 // name of a group of questions, or "*" for all -> { until, strikes, told }
 let doors = read(KEY);
+// version 0.13.0 closed everything at once; nobody knows which one it was
+if (doors["*"]?.until - Date.now() > LONG * 1000) {
+  doors.player = doors["*"];
+  delete doors["*"];
+}
 let trying = {}; // door -> since when one question is trying it
 let asked = read(COUNT); // hour -> { group: number }
 let lately = []; // times of the last questions
@@ -80,17 +86,18 @@ export function opened(group) {
   tell();
 }
 
-// seconds: what Spotify said, or null. reason: QUOTA_EXCEEDED closes only the
-// group; a plain limit counts for all questions.
+// seconds: what Spotify said, or null. A short break counts for all questions, a
+// long one or a used up quota only for this group: the others may still work.
 export function closed(group, seconds, reason) {
-  const name = reason === "QUOTA_EXCEEDED" ? group : "*";
   const now = Date.now();
-  const before = doors[name];
+  const name = reason === "QUOTA_EXCEEDED" || seconds > LONG || (!seconds && (doors["*"] || doors[group])) ? group : "*";
+  const before = doors[name] || (name === group ? doors["*"] : null);
   if (before && now < before.until) return; // several questions were on their way
   const strikes = Math.min((before?.strikes || 0) + 1, STEPS.length);
   // if the time Spotify names was not enough, wait longer anyway
   const own = seconds ? (strikes > 1 ? STEPS[strikes - 2] : 0) : STEPS[strikes - 1];
   const time = Math.max((seconds || 0) + 1, own);
+  if (name === group) delete doors["*"];
   doors[name] = { until: now + time * 1000, strikes, told: !!seconds };
   delete trying[name];
   save();
@@ -100,7 +107,7 @@ export function closed(group, seconds, reason) {
 
 // Spotify named the time after all (the desktop app can read it)
 export function heard(group, seconds, reason) {
-  const name = reason === "QUOTA_EXCEEDED" ? group : "*";
+  const name = reason === "QUOTA_EXCEEDED" || seconds > LONG || doors[group] ? group : "*";
   if (name !== "*" && doors["*"]) {
     doors[name] = doors["*"];
     delete doors["*"];
@@ -118,6 +125,12 @@ export function closedUntil() {
   const until = Math.max(0, ...["*", "player", "controls"].map((n) => doors[n]?.until || 0));
   return until > Date.now() ? until : 0;
 }
+
+// until when this group is closed, 0 if it is open
+export const until = (group) => Math.max(0, ...["*", group].map((n) => (doors[n]?.until > Date.now() ? doors[n].until : 0)));
+
+// is anything closed? Then nobody should ask without need
+export const strained = () => Object.values(doors).some((d) => d.until > Date.now());
 
 // did Spotify name the time, or is it our own guess?
 export const isTold = () => ["*", "player", "controls"].some((n) => doors[n]?.told && doors[n].until > Date.now());

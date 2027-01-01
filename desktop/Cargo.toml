@@ -1,6 +1,6 @@
 [package]
 name = "nachklang"
-version = "0.13.0"
+version = "0.13.1"
 description = "Nachklang desktop app"
 authors = ["ssh4d0ww"]
 license = "MIT"
