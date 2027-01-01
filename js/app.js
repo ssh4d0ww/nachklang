@@ -23,6 +23,8 @@ import { createLinks, DJ_URI, parseLink, parseLinks } from "./links.js";
 import { createTaste, surpriseStyle } from "./taste.js";
 import { createRadio, radioWanted, setRadioWanted } from "./radio.js";
 import { setupScroll } from "./scroll.js";
+import { calm } from "./calm.js";
+import { log, report } from "./log.js";
 import { applyMotion, FLIP_MS, motionOn, motionChosen, setMotion, fly, flipTo, setTitle } from "./motion.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -176,9 +178,16 @@ const cinema = createCinema({
 
 const looks = createLooks({ canvas: $("#look-canvas"), heroCanvas: $("#hero-canvas"), sheet: $("#sheet-looks"), cinema });
 
-const taste = createTaste({ api: () => api, history: () => history });
+// the same API for everything that can wait
+let patient = null;
+const patientApi = () => {
+  if (patient?.of !== api) patient = { of: api, api: api.kind === "spotify" ? calm(api) : api };
+  return patient.api;
+};
 
-const radio = createRadio({ taste, api: () => api, heard: () => trail.map((t) => t.id) });
+const taste = createTaste({ api: patientApi, history: () => history });
+
+const radio = createRadio({ taste, api: patientApi, heard: () => trail.map((t) => t.id) });
 
 const home = createHome({
   openStats: () => library.openStats(),
@@ -297,13 +306,40 @@ async function connect() {
 const speaker = createSpeaker({
   onChange: (s) => {
     el.speakerStatus.textContent = s.message;
-    if (s.state === "ready") refresh();
+    if (s.state === "ready") {
+      ownId = s.id;
+      if (lost && Date.now() - lost.at < 180000) {
+        // the connection was gone for a moment: go on where it stopped
+        log("player back, going on");
+        playResume(s.id, lost.state).then(() => settle([600, 1600, 3200]), (e) => log(`going on failed: ${e.message}`));
+      } else refresh();
+      lost = null;
+    } else if (s.state === "starting" && state?.playing && state.device?.id === ownId) {
+      log("player lost its connection");
+      lost = { at: Date.now(), state: { ...state, progress: currentPosition() } };
+    } else if (s.state !== "starting") {
+      if (s.state === "error") log(`player error: ${s.message}`);
+      lost = null;
+    }
+  },
+  // a song that cannot be played: go on with the next one
+  onError: (message) => {
+    log(`song cannot be played: ${message}`);
+    setTimeout(async () => {
+      await refresh();
+      if (state?.playing && currentPosition() > 1500) return;
+      if (upcoming.length) api.next(deviceId()).then(() => settle(), () => carryOn(state));
+      else carryOn(state);
+    }, 1500);
   },
   // faster than waiting for the next poll
   onState: () => {
     if (Date.now() > quietUntil) refresh();
   },
 });
+
+let ownId = null; // our own player, also while it is reconnecting
+let lost = null; // what played when the connection broke
 
 const isOwnDevice = (d) => !!d?.id && d.id === speaker.status().id;
 
@@ -543,6 +579,7 @@ function applyState(next) {
     onTrackChange();
     library.refreshLive();
   }
+  watch(before, heard);
   followDj();
   if (!state?.id && prevId) {
     setBackdrop(null);
@@ -551,10 +588,13 @@ function applyState(next) {
   }
 }
 
+let quietPolls = 0;
+
 function startPolling() {
   stopPolling();
   pollTimer = setInterval(() => {
-    if (document.visibilityState === "visible") refresh();
+    // in the background only now and then, as long as the music plays here
+    if (document.visibilityState === "visible" || (++quietPolls % 5 === 0 && state?.playing && isOwnDevice(state.device))) refresh();
   }, CONFIG.pollMs);
 }
 
@@ -807,11 +847,17 @@ function remember(before) {
   showAround();
 }
 
+let nextFor = null; // the song for which we know what follows
+let nextAsked = 0;
+
 async function loadNextUp() {
   const id = state?.id;
+  nextAsked = Date.now();
   try {
     const q = await api.queue();
+    // right after a change the queue still belongs to the old song: keepGoing asks again
     if (!id || state?.id !== id || q?.currently_playing?.id !== id) return;
+    nextFor = id;
     // with nothing left Spotify repeats the current track
     upcoming = (q.queue || []).filter((t) => t && t.id !== id);
     for (const t of upcoming.slice(0, 4)) {
@@ -821,7 +867,7 @@ async function loadNextUp() {
     showAround();
     if (!upcoming.length) planAhead();
   } catch {
-    /* then "next" waits for the answer */
+    /* keepGoing asks again */
   }
 }
 
@@ -831,28 +877,69 @@ async function loadNextUp() {
 
 async function planAhead() {
   const { id, item } = state;
-  if (plan?.id === id || !radioWanted() || onDj()) return; // the DJ chooses its own songs
-  plan = { id, list: [], sent: false };
-  const mine = plan;
-  const list = await radio.similar(item);
+  // found nothing? Try again after a while
+  if (plan?.id === id && (plan.list.length || plan.busy || Date.now() - plan.at < 15000)) return;
+  if (!radioWanted() || onDj()) return; // the DJ chooses its own songs
+  const mine = (plan = { id, list: [], sent: false, busy: true, at: Date.now(), tries: plan?.id === id ? plan.tries + 1 : 1 });
+  let list = await radio.similar(item);
+  if (!list.length && mine.tries > 1) list = await taste.safe().catch(() => []);
+  mine.busy = false;
   if (plan !== mine) return;
   // some sources only know ids: get name and cover of the first few
   const first = await Promise.all(list.slice(0, 5).map((t) => (t.name ? t : api.track(t.id).catch(() => t))));
   if (plan !== mine) return;
-  mine.list = [...first.filter(Boolean), ...list.slice(5)];
+  mine.list = [...first.filter(Boolean), ...list.slice(5)].filter((t) => t.id !== id);
+  if (!mine.list.length) log("no similar songs found yet");
   showAround();
   if (tab === "queue") loadList();
 }
 
-// shortly before the end: put the next similar song into the queue
+// Every second: is it clear what comes next? Before the song ends, a similar
+// one goes into the queue.
 function keepGoing() {
-  if (!plan?.list.length || plan.sent || plan.id !== state?.id || !state.playing || state.repeat !== "off") return;
-  if (!radioWanted() || onDj() || state.duration - currentPosition() > 12000) return;
-  plan.sent = true;
-  judge(plan.list[0]);
-  api.addToQueue(plan.list[0].uri, deviceId()).then(() => {
-    upcoming = plan.list[0].name ? [plan.list[0]] : [];
-  }, () => {});
+  if (!state?.id || !state.playing || state.inactive || state.repeat !== "off" || onDj()) return;
+  if (nextFor !== state.id && Date.now() - nextAsked > 4000) return loadNextUp();
+  if (nextFor !== state.id || upcoming.length || !radioWanted()) return;
+  planAhead();
+  if (!plan?.list.length || plan.sent || plan.id !== state.id || state.duration - currentPosition() > 40000) return;
+  const mine = plan;
+  mine.sent = true;
+  judge(mine.list[0]);
+  api.addToQueue(mine.list[0].uri, deviceId()).then(
+    () => {
+      if (plan === mine) upcoming = mine.list[0].name ? [mine.list[0]] : [];
+    },
+    (e) => {
+      log(`next song not accepted: ${e.status} ${e.message}`);
+      setTimeout(() => (mine.sent = false), 4000);
+    }
+  );
+}
+
+// The safety net: the music ended although it should go on
+let pausedByHand = 0;
+let rescues = [];
+
+async function carryOn(from) {
+  if (!from?.item || !radioWanted() || from.contextUri === DJ_URI) return;
+  rescues = rescues.filter((t) => Date.now() - t < 120000);
+  if (rescues.length > 3 || Date.now() - (rescues.at(-1) || 0) < 6000) return log("stopped again, giving up");
+  rescues.push(Date.now());
+  const planned = plan?.id === from.id ? plan.list : [];
+  let list = planned.length ? planned : await Promise.race([radio.similar(from.item), new Promise((r) => setTimeout(r, 5000, []))]);
+  if (!list.length) list = await taste.safe().catch(() => []);
+  if (state?.playing || !list.length) return;
+  log(`music ended, going on with ${list.length} songs`);
+  list.forEach(judge);
+  playBody({ uris: list.map((t) => t.uri) }).catch((e) => log(`going on failed: ${e.message}`));
+}
+
+// called with every new state
+function watch(before, heard) {
+  if (!before?.playing || !before.id || !state || state.playing || Date.now() - pausedByHand < 5000 || !isOwnDevice(before.device)) return;
+  const ended = heard > before.duration - 7000 || (state.id && !state.inactive && state.progress < 2500 && heard > 6000);
+  log(`${ended ? "ended" : "paused"} at ${Math.round(heard / 1000)} of ${Math.round(before.duration / 1000)} s, next known: ${nextFor === before.id ? upcoming.length : "no"}, ${document.visibilityState}`);
+  if (ended && before.repeat === "off") carryOn(before);
 }
 
 // One song from the search or the history. Similar ones follow, if we find
@@ -1024,6 +1111,7 @@ async function togglePlay() {
   if (state.inactive) return resume();
   const pos = currentPosition();
   const wasPlaying = state.playing;
+  if (wasPlaying) pausedByHand = Date.now();
   state.progress = pos;
   state.playing = !wasPlaying;
   fetchedAt = performance.now();
@@ -1478,6 +1566,7 @@ async function chooseDevice(id) {
   closeSheet();
   if (resumeMode && state?.inactive) return resume(id);
   if (id === deviceId()) return;
+  pausedByHand = Date.now();
   try {
     await api.transfer(id, state?.playing ?? true);
     toast("Playback moved");
@@ -1920,6 +2009,7 @@ function handleError(e, fromPoll = false) {
     return;
   }
   if (e.status === 429) {
+    log(`too many questions, break of ${e.retryAfter || 5} s`);
     pausedUntil = Date.now() + (e.retryAfter || 5) * 1000;
     if (!fromPoll) toast(e.message);
     return;
@@ -2113,6 +2203,7 @@ function bindEvents() {
       });
     }
   }
+  $("#btn-report").addEventListener("click", () => navigator.clipboard.writeText(report()).then(() => toast("Copied, you can paste it now"), () => toast("The report could not be copied.")));
   $("#btn-reload").addEventListener("click", () => location.reload());
   el.logout.addEventListener("click", () => {
     closeSheet();

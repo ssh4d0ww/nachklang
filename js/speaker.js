@@ -54,7 +54,7 @@ function loadSdk() {
 const QUALITY = { LOW: "Low", NORMAL: "Normal", HIGH: "High", VERY_HIGH: "Very high", LOSSLESS: "Lossless", HIFI: "Lossless", HIFI_24: "Lossless" };
 const qualityOf = (s) => (/^(ON|HIFI|LOSSLESS|ACTIVE)/.test(s?.playback_features?.hifi_status || "") ? "Lossless" : QUALITY[s?.playback_quality] || "");
 
-export function createSpeaker({ onChange, onState }) {
+export function createSpeaker({ onChange, onState, onError }) {
   let player = null;
   let run = 0;
   let status = { state: "off", id: null, message: "Off" };
@@ -123,7 +123,10 @@ export function createSpeaker({ onChange, onState }) {
       player.addListener("initialization_error", fail("This browser cannot play protected music."));
       player.addListener("authentication_error", fail("Please log in again to allow playback."));
       player.addListener("account_error", fail("This requires Spotify Premium."));
-      player.addListener("playback_error", ({ message }) => console.warn("Spotify playback:", message));
+      player.addListener("playback_error", ({ message }) => {
+        console.warn("Spotify playback:", message);
+        onError(message);
+      });
       player.addListener("player_state_changed", (s) => {
         quality = qualityOf(s);
         onState();

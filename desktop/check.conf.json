@@ -10,8 +10,9 @@
         "center": true,
         "decorations": false,
         "shadow": true,
+        "dragDropEnabled": false,
         "backgroundColor": "#0b0b0d",
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --remote-debugging-port=9333"
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --remote-debugging-port=9333"
       }
     ]
   }

@@ -30,10 +30,8 @@ export function createRadio({ api, heard, taste }) {
   async function search(track) {
     if (api().similar) return api().similar(track.id); // demo
     const artists = (track.artists || []).filter((a) => a?.name);
-    const [near, own] = await Promise.all([
-      taste.around([artists[0]?.name, `${base(track.name).length > 2 ? track.name.replace(/\(.*?\)|\s-\s.*$/g, "") : track.name} ${artists[0]?.name || ""}`].filter(Boolean), artists).catch(() => []),
-      taste.family(artists).catch(() => []),
-    ]);
+    const near = await taste.around([artists[0]?.name, `${base(track.name).length > 2 ? track.name.replace(/\(.*?\)|\s-\s.*$/g, "") : track.name} ${artists[0]?.name || ""}`].filter(Boolean), artists).catch(() => []);
+    const own = await taste.family(near.length < WANT ? artists : artists.slice(0, 1)).catch(() => []);
     const list = [];
     // take turns, so that it does not become an album of one artist
     for (let i = 0; i < Math.max(near.length, own.length); i++) list.push(...[near[i * 2], near[i * 2 + 1], own[i]].filter(Boolean));

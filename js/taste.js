@@ -49,6 +49,8 @@ export const mixed = (list) => {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const songKey = (t) => `${base(t.name)}|${plain(t.artists?.[0]?.name)}`;
 const songOf = (e) => e?.item || e?.track || null;
+// some songs in playlists of others do not exist in this country; the music would stop there
+export const playable = (t) => t?.is_playable !== false && !(Array.isArray(t?.available_markets) && !t.available_markets.length);
 
 export function createTaste({ api, history }) {
   let job = null; // promise of what we know
@@ -152,7 +154,7 @@ export function createTaste({ api, history }) {
     const total = list.items?.total ?? list.tracks?.total ?? 0;
     const offset = total > 100 ? Math.floor(Math.random() * Math.min(12, Math.floor(total / 50))) * 50 : 0;
     const key = `${list.id}:${offset}`;
-    if (!pages.has(key)) pages.set(key, (await api().playlistItems(list.id, offset)).items?.map(songOf).filter((t) => t?.uri?.startsWith("spotify:track:")) || []);
+    if (!pages.has(key)) pages.set(key, (await api().playlistItems(list.id, offset)).items?.map(songOf).filter((t) => t?.uri?.startsWith("spotify:track:") && playable(t)) || []);
     if (pages.size > 80) pages.delete(pages.keys().next().value);
     return pages.get(key);
   }
@@ -170,7 +172,7 @@ export function createTaste({ api, history }) {
       const total = p?.items?.total ?? p?.tracks?.total;
       if (p?.id && p.owner?.id !== "spotify" && (total == null || total >= 12)) lists.set(p.id, p);
     }
-    const loaded = await Promise.all(mixed([...lists.values()]).slice(0, 7).map((p) => page(p).catch(() => [])));
+    const loaded = await Promise.all(mixed([...lists.values()]).slice(0, 5).map((p) => page(p).catch(() => [])));
     const songs = new Map();
     for (const list of loaded) {
       if (list.length < 8) continue;
@@ -190,7 +192,7 @@ export function createTaste({ api, history }) {
   // other songs by these artists and, one step further, by the people they work with
   async function family(artists) {
     if (!api().findTracks) return [];
-    const by = async (a) => ((await api().findTracks(`artist:"${a.name}"`, 10).catch(() => null))?.tracks?.items || []).filter((t) => t?.artists?.some((x) => x.id === a.id));
+    const by = async (a) => ((await api().findTracks(`artist:"${a.name}"`, 10).catch(() => null))?.tracks?.items || []).filter((t) => t?.artists?.some((x) => x.id === a.id) && playable(t));
     const own = (await Promise.all(artists.slice(0, 3).map(by))).flat();
     const ids = new Set(artists.map((a) => a.id));
     const friends = [...new Map(own.flatMap((t) => t.artists).filter((a) => !ids.has(a.id)).map((a) => [a.id, a])).values()];
@@ -393,5 +395,8 @@ export function createTaste({ api, history }) {
     favorites = new Set();
   }
 
-  return { know, around, family, surprise, peek, setStyle, learn, prepare: () => pool.length || fill().catch(() => {}), note, lastUse, score, scan, releases, mix, reset };
+  // if everything else fails: something the listener likes for sure
+  const safe = async () => mixed((await know()).loved).slice(0, 20);
+
+  return { safe, know, around, family, surprise, peek, setStyle, learn, prepare: () => pool.length || fill().catch(() => {}), note, lastUse, score, scan, releases, mix, reset };
 }

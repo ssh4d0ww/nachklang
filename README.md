@@ -111,6 +111,7 @@ js/api.js             Spotify Web API (only the endpoints needed)
 js/auth.js            PKCE login, storing and refreshing tokens
 js/demo.js            simulation for demo mode
 js/motion.js          flying covers, card flip, title animation, on/off switch
+js/calm.js            questions to Spotify that can wait
 js/cinema.js          cinema mode with the cover carousel
 js/scenes.js          its backgrounds (WebGL shaders)
 js/stats.js           listening stats and the local listening log
@@ -121,6 +122,7 @@ js/taste.js           what fits: new songs, playlist order, releases
 js/titles.js          comparing song titles
 js/embed.js           Spotify's own playlist window
 js/links.js           Spotify links and playlists made by Spotify
+js/log.js             what happened to the music, for reports
 js/looks.js           the look behind the player, window to pick looks and layouts
 js/shaders.js         more scenes for js/scenes.js
 js/radio.js           finds similar songs
