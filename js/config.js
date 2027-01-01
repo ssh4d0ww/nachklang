@@ -29,6 +29,4 @@ export const CONFIG = {
   // additionally needed when Nachklang plays the music itself (js/speaker.js)
   speakerScopes: ["streaming", "user-read-email", "user-read-private"],
 
-  // how often the playback state is polled (ms)
-  pollMs: 2000,
 };

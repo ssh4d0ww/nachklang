@@ -71,3 +71,7 @@ export const autostart = {
   get: () => T.core.invoke("plugin:autostart|is_enabled"),
   set: (on) => T.core.invoke(`plugin:autostart|${on ? "enable" : "disable"}`),
 };
+
+// How long does Spotify want us to wait? Browsers do not always show the answer's
+// header, the desktop app can read it: { status, retry_after, reason } or null
+export const askLimit = async (token, path) => (T ? T.core.invoke("ask_limit", { token, path }) : null);

@@ -450,6 +450,63 @@ kbd {
   background: rgb(var(--vivid) / 0.22);
 }
 
+/* Spotify does not answer for a while (js/gate.js) */
+#limit {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--safe-top) + 14px);
+  z-index: 34;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 10px 18px;
+  border-radius: 22px;
+  background: var(--sheen), rgb(var(--bottom) / 0.86);
+  box-shadow: var(--edge), 0 12px 40px rgb(0 0 0 / 0.45);
+  -webkit-backdrop-filter: blur(30px) saturate(150%);
+  backdrop-filter: blur(30px) saturate(150%);
+  font-size: 14px;
+  font-weight: 550;
+  text-align: left;
+  transform: translateX(-50%);
+}
+
+#limit[hidden] {
+  display: none;
+}
+
+.desktop #limit {
+  top: 62px;
+}
+
+.limit-head i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: #ffb86b;
+  box-shadow: 0 0 10px #ffb86b;
+}
+
+.limit-more {
+  width: 0;
+  min-width: 100%;
+  display: grid;
+  grid-template-rows: 0fr;
+  color: var(--text-2);
+  line-height: 1.45;
+  transition: grid-template-rows 0.45s var(--ease), padding 0.45s var(--ease);
+}
+
+.limit-more > span {
+  overflow: hidden;
+}
+
+#limit[aria-expanded="true"] .limit-more {
+  grid-template-rows: 1fr;
+  padding-top: 8px;
+}
+
 #toast {
   border: 0;
   border-radius: 999px;

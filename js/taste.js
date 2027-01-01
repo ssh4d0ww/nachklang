@@ -12,6 +12,9 @@ const LISTS = "nk.lists2"; // { playlistId: [snapshot, artist ids of the newest 
 const LIKING = "nk.liking"; // { artistId: what skips and likes said, -4 to 6 }
 const STYLE = "nk.surprise"; // how daring "Surprise me" is
 const NEWS = "nk.news"; // { at, albums }
+const POOL = "nk.pool"; // new songs found for "Surprise me", so that a restart does not search again
+const SCAN = "nk.scan"; // { at, n }: playlists looked into within the last hour
+const PER_HOUR = 12;
 
 // favorites: how often an old favorite comes, known: weight of artists the
 // listener knows, unknown: weight of all others
@@ -56,12 +59,25 @@ export function createTaste({ api, history }) {
   let job = null; // promise of what we know
   let run = 0; // goes up when somebody else logs in
   const pages = new Map(); // playlist page -> songs
-  let pool = []; // new songs for "Surprise me", best first
+  let pool = savedPool(); // new songs for "Surprise me", best first
   let ready = null; // the next surprise, chosen in advance
   let liking = read(LIKING);
   let sound = null; // promise of how the favorites sound
   let filling = null;
   let last = "";
+
+  function savedPool() {
+    const p = read(POOL);
+    return Array.isArray(p.songs) && Date.now() - p.at < 7 * DAY ? p.songs : [];
+  }
+
+  function savePool() {
+    if (api().similar) return; // demo
+    write(POOL, {
+      at: Date.now(),
+      songs: pool.slice(0, 40).map((t) => ({ id: t.id, uri: t.uri, name: t.name, type: t.type, explicit: t.explicit, duration_ms: t.duration_ms, artists: t.artists?.map((a) => ({ id: a.id, name: a.name, uri: a.uri })), album: t.album && { id: t.album.id, name: t.album.name, uri: t.album.uri, images: t.album.images } })),
+    });
+  }
 
   // ids and artists the listener knows. weight: how much they matter right now
   function know() {
@@ -154,7 +170,7 @@ export function createTaste({ api, history }) {
     const total = list.items?.total ?? list.tracks?.total ?? 0;
     const offset = total > 100 ? Math.floor(Math.random() * Math.min(12, Math.floor(total / 50))) * 50 : 0;
     const key = `${list.id}:${offset}`;
-    if (!pages.has(key)) pages.set(key, (await api().playlistItems(list.id, offset)).items?.map(songOf).filter((t) => t?.uri?.startsWith("spotify:track:") && playable(t)) || []);
+    if (!pages.has(key)) pages.set(key, (await api().playlistItems(list.id, offset, 3 * 24 * 60)).items?.map(songOf).filter((t) => t?.uri?.startsWith("spotify:track:") && playable(t)) || []);
     if (pages.size > 80) pages.delete(pages.keys().next().value);
     return pages.get(key);
   }
@@ -224,7 +240,10 @@ export function createTaste({ api, history }) {
       // the likes further down are only known to Spotify
       const saved = fresh.length ? await api().isSaved(fresh.map((t) => t.uri)).catch(() => []) : [];
       const best = await bySound(fresh.filter((t, i) => !saved[i] && opinion(t) > -2));
-      if (mine === run) pool.push(...best);
+      if (mine === run) {
+        pool.push(...best);
+        savePool();
+      }
     })().finally(() => (filling = null));
     return filling;
   }
@@ -239,11 +258,15 @@ export function createTaste({ api, history }) {
     };
     let track = null;
     if (Math.random() > STYLES[surpriseStyle()].favorites) {
-      if (!pool.length) await fill().catch(() => {});
+      if (!pool.length) {
+        api().hurry?.(); // somebody waits for this
+        await fill().catch(() => {});
+      }
       if (!pool.length && api().similar) pool = await api().similar("");
       // mostly the best one, now and then one of the next
       track = pool.splice(Math.floor(Math.random() ** 2 * Math.min(6, pool.length)), 1)[0];
-      if (pool.length < 8) fill().catch(() => {}); // ready for the next click
+      savePool();
+      if (pool.length < 6) fill().catch(() => {}); // ready for the next click
     }
     const isNew = !!track;
     track ??= favorite();
@@ -263,6 +286,7 @@ export function createTaste({ api, history }) {
   function setStyle(name) {
     store.set(STYLE, name);
     pool = [];
+    savePool();
     ready = null;
     fill().catch(() => {});
   }
@@ -309,7 +333,8 @@ export function createTaste({ api, history }) {
     return s;
   }
 
-  // looks into every playlist once, and again when it has changed
+  // Looks into every playlist once, and again when it has changed. A few per
+  // hour: with many playlists this takes some days, but Spotify stays friendly.
   async function scan(playlists, who, changed) {
     if (!api().findPlaylists) return;
     const mine = run;
@@ -319,9 +344,14 @@ export function createTaste({ api, history }) {
     if (mine !== run) return;
     changed();
     let news = 0;
+    let hour = read(SCAN);
+    if (!(Date.now() - hour.at < 3600e3)) hour = { at: Date.now(), n: 0 };
     for (const p of playlists.slice(0, 120)) {
       const mark = p.snapshot_id || "-";
       if (lists[p.id]?.[0] === mark) continue;
+      if (hour.n >= PER_HOUR && !api().similar) break;
+      hour.n++;
+      write(SCAN, hour);
       try {
         const total = p.items?.total ?? p.tracks?.total ?? 0;
         const entries = (await api().playlistItems(p.id, Math.max(0, total - 50))).items || [];
@@ -332,8 +362,8 @@ export function createTaste({ api, history }) {
         if (e.status !== 403 && e.status !== 404) break; // too many questions or offline: go on next time
         lists[p.id] = [mark, [], 0, []];
       }
-      if (++news % 12 === 0) changed();
-      await wait(280);
+      if (++news % 6 === 0) changed();
+      await wait(api().similar ? 50 : 4000);
     }
     if (!news) return;
     write(LISTS, lists);
@@ -346,17 +376,19 @@ export function createTaste({ api, history }) {
 
   async function releases() {
     const saved = read(NEWS);
-    if (Date.now() - (saved.at || 0) < DAY) return saved.albums;
+    if (Date.now() - (saved.at || 0) < (saved.partly ? DAY / 6 : DAY)) return saved.albums;
     const me = await know();
-    const stars = [...me.artists].sort((a, b) => b[1].weight - a[1].weight).slice(0, 14);
+    const stars = [...me.artists].sort((a, b) => b[1].weight - a[1].weight).slice(0, 12);
     const found = [];
+    let partly = false;
     for (const [id] of stars) {
       try {
         found.push(...((await api().artistAlbums(id)).items || []));
       } catch (e) {
+        partly = true;
         if (e.status === 429) break;
       }
-      await wait(200);
+      await wait(api().similar ? 20 : 4000);
     }
     const seen = new Set();
     const albums = found
@@ -364,8 +396,9 @@ export function createTaste({ api, history }) {
       .sort((a, b) => String(b.release_date).localeCompare(String(a.release_date)))
       .slice(0, 20)
       .map((a) => ({ id: a.id, name: a.name, images: a.images, artists: a.artists?.map((x) => ({ id: x.id, name: x.name })) }));
-    if (!api().similar && found.length) write(NEWS, { at: Date.now(), albums });
-    return albums;
+    const all = partly && albums.length < (saved.albums?.length || 0) ? saved.albums : albums;
+    if (!api().similar) write(NEWS, { at: Date.now(), albums: all, partly });
+    return all;
   }
 
   // an endless-feeling playlist around one artist
@@ -388,7 +421,7 @@ export function createTaste({ api, history }) {
     job = filling = sound = ready = null;
     liking = read(LIKING);
     loved = new Set();
-    pool = [];
+    pool = savedPool();
     pages.clear();
     plays = read(PLAYS);
     lists = read(LISTS);

@@ -129,7 +129,7 @@ export function createSpeaker({ onChange, onState, onError }) {
       });
       player.addListener("player_state_changed", (s) => {
         quality = qualityOf(s);
-        onState();
+        onState(s);
       });
       if (!(await player.connect())) throw new Error("Could not connect.");
     } catch (e) {
@@ -149,5 +149,17 @@ export function createSpeaker({ onChange, onState, onError }) {
   // browsers only allow sound after a click
   const unlock = () => player?.activateElement?.();
 
-  return { quality: () => quality, start, stop, unlock, status: () => status, volume: () => slider, setVolume, setLoudness, applyVolume, followVolume };
+  // what our own player does; Spotify's player answers this without a request.
+  // null if the music plays somewhere else
+  const current = async () => (status.state === "ready" && (await player?.getCurrentState?.().catch(() => null))) || null;
+  // these need no request either
+  const controls = {
+    pause: () => player.pause(),
+    resume: () => player.resume(),
+    seek: (ms) => player.seek(Math.round(ms)),
+    next: () => player.nextTrack(),
+    previous: () => player.previousTrack(),
+  };
+
+  return { current, controls, quality: () => quality, start, stop, unlock, status: () => status, volume: () => slider, setVolume, setLoudness, applyVolume, followVolume };
 }
