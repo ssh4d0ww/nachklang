@@ -100,7 +100,7 @@ console.log("greeting:", await page.innerText("#greeting"), "| track:", await pa
 const press = (code) => execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -Name K -Namespace N -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte b, byte s, uint f, System.UIntPtr e);'; [N.K]::keybd_event(${code}, 0, 1, [UIntPtr]::Zero); [N.K]::keybd_event(${code}, 0, 3, [UIntPtr]::Zero)`]);
 const heard = () => page.evaluate(() => `${document.documentElement.classList.contains("music-on") ? "plays" : "paused"} ${document.querySelector("#dock-title").textContent}`);
 // what Spotify tells a stranger: nothing useful, but the way there has to work
-console.log("limit:", JSON.stringify(await ask("ask_limit", { token: "nobody", path: "/me/player" })), await page.evaluate(() => fetch("https://api.spotify.com/v1/me/player", { headers: { Authorization: "Bearer nobody" } }).then((r) => `web ${r.status}`, String)));
+console.log("limit:", JSON.stringify(await ask("ask_limit", { token: "nobody", path: "/me/player" })));
 console.log("media keys held:", await ask("media_keys", { on: true }));
 await page.evaluate(() => window.__TAURI__.event.listen("tray", ({ payload }) => (window.keys ||= []).push(payload)));
 const keys = [await heard()];
