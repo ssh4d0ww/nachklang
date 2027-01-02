@@ -341,6 +341,7 @@ async function startPhone(how = "") {
       await wakeSpotify(id);
     } else await connectPhone(id, how === "ask", step);
     step("connected");
+    if (api?.kind === "demo") return; // started in the meantime
     phoneTries = 0;
     store.set(MODE_KEY, "phone");
     if (api?.kind === "phone") refresh();
@@ -351,7 +352,7 @@ async function startPhone(how = "") {
   } catch (e) {
     step(`failed: ${e.code} ${e.detail || ""}`);
     if (api?.kind === "phone") lostPhone(e.message, e.code);
-    else {
+    else if (!api) {
       if (el.login.hidden) showLogin();
       phoneStatus.hidden = false;
       $("#phone-error").textContent = e.message;
@@ -1119,7 +1120,7 @@ async function planAhead() {
 // Every second: is it clear what comes next? Before the song ends, a similar
 // one goes into the queue.
 function keepGoing() {
-  if (!state?.id || !state.playing || state.inactive || state.repeat !== "off" || onDj() || api.kind === "phone") return;
+  if (!state?.id || !state.playing || state.inactive || state.repeat !== "off" || onDj() || !api || api.kind === "phone") return;
   // again after 4, 8, 16 ... seconds, and not for ever
   const tries = nextTries.id === state.id ? nextTries.n : 0;
   if (nextFor !== state.id && tries < 6 && Date.now() - nextAsked > 2000 * 2 ** tries) return loadNextUp();

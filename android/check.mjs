@@ -117,7 +117,7 @@ await wait(6000);
 check("Spotify may open its question", front().includes("com.spotify.music"), front());
 shot("2-question");
 await wait(15000);
-sh("input keyevent BACK");
+start(); // back to Nachklang without an answer
 await wait(3000);
 check("nobody is hurried while answering", await page.run("document.querySelector('#btn-login').disabled"), front());
 await wait(13000);
@@ -127,7 +127,7 @@ check("the connection is let go", /StandIn.*let go/.test(adb("logcat", "-d").toS
 await page.run("document.querySelector('#btn-login').click()");
 await wait(5000);
 check("trying again really tries again", front().includes("com.spotify.music"), front());
-sh("input keyevent BACK");
+start();
 await wait(16000);
 check("and ends as well", !(await page.run("document.querySelector('#btn-login').disabled")));
 await page.run("document.querySelector('#btn-details').click()");
