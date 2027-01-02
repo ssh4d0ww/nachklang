@@ -38,7 +38,13 @@
         <div id="client-setup" class="client-setup" hidden>
           <label for="client-id">Spotify Client ID</label>
           <input id="client-id" class="field" type="text" inputmode="latin" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 3f9c…">
-          <details class="help">
+          <div id="phone-setup" class="phone-setup" hidden>
+            <p>Your app in the Spotify dashboard needs these three entries. Tap to copy.</p>
+            <button type="button" data-copy="redirect"><small>Redirect URI</small><code></code></button>
+            <button type="button" data-copy="package"><small>Android package name</small><code></code></button>
+            <button type="button" data-copy="fingerprint"><small>SHA-1 fingerprint</small><code></code></button>
+          </div>
+          <details class="help" id="web-setup">
             <summary>Where do I get it?</summary>
             <ol>
               <li>Create an app at <b>developer.spotify.com/dashboard</b> (tick Web API).</li>
@@ -51,6 +57,11 @@
           </details>
         </div>
 
+        <div id="phone-status" class="phone-status" role="alert" hidden>
+          <b id="phone-error"></b>
+          <small id="phone-code"></small>
+          <button type="button" class="btn btn-glass" id="btn-allow" hidden>Allow it in the browser</button>
+        </div>
         <div class="login-actions">
           <button class="btn btn-primary" id="btn-login">Connect with Spotify</button>
           <button class="btn btn-glass" id="btn-demo">Try the demo</button>
@@ -135,6 +146,7 @@
               </button>
             </section>
             <button class="week-strip" id="week-strip" aria-label="Your listening" hidden></button>
+            <p class="fine phone-note">First test on Android: the library, search and the queue come next. Choose your music in Spotify, then turn the phone sideways.</p>
             <div class="segmented lib-filter" id="lib-filter" role="group" aria-label="Show" hidden></div>
             <section class="cards" id="cards" aria-label="Your library"></section>
             <section class="shelf-box" id="mixes-section" hidden>
@@ -390,6 +402,7 @@
       <button class="menu-row" id="menu-cinema"><i data-icon="cinema"></i><span>Cinema mode</span><kbd>C</kbd></button>
       <hr>
       <button class="menu-row" id="menu-settings"><i data-icon="gear"></i><span>Settings</span></button>
+      <button class="menu-row" id="btn-open-spotify" hidden><i data-icon="phone"></i><span><b>Open Spotify</b></span></button>
       <button class="menu-row danger" id="btn-logout"><i data-icon="logout"></i><span><b id="logout-label">Log out</b></span></button>
     </div>
   </section>
@@ -419,6 +432,7 @@
       <div class="set-box">
         <button class="set-row" id="btn-tray" role="switch" aria-checked="false" hidden><span class="set-icon" style="--h:35"><i data-icon="tray"></i></span><span class="set-text">Keep running in the tray<small>Closing the window only hides it</small></span><span class="switch"></span></button>
         <button class="set-row" id="btn-autostart" role="switch" aria-checked="false" hidden><span class="set-icon" style="--h:95"><i data-icon="power"></i></span><span class="set-text">Start with Windows</span><span class="switch"></span></button>
+        <button class="set-row" id="btn-turn" role="switch" aria-checked="true" hidden><span class="set-icon" style="--h:200"><i data-icon="expand"></i></span><span class="set-text">Cinema when you turn the phone<small>Also works while the rotation lock is on</small></span><span class="switch"></span></button>
         <button class="set-row" id="btn-keys" role="switch" aria-checked="false" hidden><span class="set-icon" style="--h:265"><i data-icon="play"></i></span><span class="set-text">Media keys everywhere<small>Previous, pause and next also work in other windows</small></span><span class="switch"></span></button>
         <button class="set-row" id="btn-report"><span class="set-icon" style="--h:200"><i data-icon="link"></i></span><span class="set-text">Copy a report<small>What happened to the music lately, for finding mistakes</small></span></button>
         <button class="set-row" id="btn-reload"><span class="set-icon" style="--h:240"><i data-icon="reload"></i></span><span class="set-text">Reload</span><i data-icon="chevron" class="set-chev"></i></button>

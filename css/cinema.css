@@ -2010,3 +2010,34 @@
 .pk-item:active .pk-box {
   transform: scale(0.98);
 }
+
+/* ---------------------------------------------------------------
+   Phones: swiping changes the song. In the Android app the picture wanders by
+   a few pixels, so that nothing burns into the display.
+   --------------------------------------------------------------- */
+
+#cinema {
+  touch-action: pan-y;
+}
+
+.phone #cinema :is(.cinema-top, .cinema-bottom) {
+  margin-inline: var(--safe-left, 0px) var(--safe-right, 0px);
+}
+
+.phone #cinema-full {
+  display: none; /* it always is */
+}
+
+/* nothing important behind the camera */
+.phone #cinema-stage {
+  left: var(--safe-left, 0px);
+  width: calc(100% - var(--safe-left, 0px) - var(--safe-right, 0px));
+  animation: wander 240s ease-in-out infinite;
+}
+
+@keyframes wander {
+  0%, 100% { translate: -8px -5px; }
+  25% { translate: 7px -4px; }
+  50% { translate: 8px 5px; }
+  75% { translate: -6px 4px; }
+}

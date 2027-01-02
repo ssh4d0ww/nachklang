@@ -6,6 +6,7 @@ import { MORE } from "./shaders.js";
 import { SCAPES } from "./scapes.js";
 import { WORLDS } from "./worlds.js";
 import { adjust } from "./adjust.js";
+import { isPhone } from "./phone.js";
 
 const HEAD = `
 precision highp float;
@@ -205,11 +206,14 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
-// fixed: size of the picture in pixels, otherwise it follows the element
-const FINEST = 1.5;
-const BUDGET = 7.5; // milliseconds the graphics card may take for a picture
-const BEAT = 11.5; // no more than about 80 pictures a second
+// A phone calculates fewer pictures a second and no finer than its display, so
+// that it stays cool and the battery lasts.
+const FINEST = isPhone ? 0.8 : 1.5;
+const BUDGET = isPhone ? 9 : 7.5; // milliseconds the graphics card may take for a picture
+const BEAT = isPhone ? 30 : 11.5; // no more than about 30 or 80 pictures a second
+const LATE = isPhone ? 42 : 22; // pictures come too late above this
 
+// fixed: size of the picture in pixels, otherwise it follows the element
 export function createScenes(canvas, { fixed = null } = {}) {
   let gl = null;
   let parallel = null; // lets the browser compile in the background
@@ -351,7 +355,7 @@ export function createScenes(canvas, { fixed = null } = {}) {
     if (++count < 50 && sum < 1500) return;
     const average = sum / count;
     sum = count = 0;
-    if (average > 22) limit = scale = Math.max(average > 45 ? 0.45 : 0.7, scale * (average > 45 ? 0.7 : 0.85));
+    if (average > LATE) limit = scale = Math.max(average > 2 * LATE ? 0.45 : 0.6, scale * (average > 2 * LATE ? 0.7 : 0.85));
   }
 
   // true if something was drawn

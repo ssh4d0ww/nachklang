@@ -140,6 +140,26 @@ export function createCinema(ctx) {
     else if (!drawn) drawn = scenes.frame({ beat: 0.3, moving: false }); // animations are off: a still picture
   }
 
+  // Fingers: the first tap only brings the buttons back, swiping changes the song
+  let asleep = false;
+  let from = null;
+  root.addEventListener("pointerdown", (e) => {
+    asleep = e.pointerType === "touch" && root.classList.contains("is-idle");
+    from = e.pointerType === "touch" && !picker.isOpen() ? { x: e.clientX, y: e.clientY } : null;
+  }, { capture: true });
+  root.addEventListener("click", (e) => {
+    if (!asleep) return;
+    asleep = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }, { capture: true });
+  root.addEventListener("pointerup", (e) => {
+    const [x, y] = from ? [e.clientX - from.x, e.clientY - from.y] : [0, 0];
+    from = null;
+    if (Math.abs(x) < 70 || Math.abs(x) < 1.6 * Math.abs(y)) return;
+    ctx.swipe(x < 0 ? 1 : -1);
+  });
+  root.addEventListener("pointercancel", () => (from = null));
   stage.root.addEventListener("click", (e) => {
     const slot = e.target.closest("[data-slot]");
     const row = e.target.closest("[data-jump]");

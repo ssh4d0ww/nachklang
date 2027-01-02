@@ -3,7 +3,8 @@
 // so the desktop app asks ReccoBeats, which knows Spotify's track ids.
 // Slowed and sped-up versions are often missing there. Then another version of
 // the same song helps: twice as long means half the tempo.
-import { isDesktop, trackFacts } from "./desktop.js";
+import { isDesktop, trackFacts as askDesktop } from "./desktop.js";
+import { isPhone, trackFacts as askPhone } from "./phone.js";
 import { store } from "./store.js";
 import { base, isRemix, isRetimed, plain } from "./titles.js";
 
@@ -24,8 +25,10 @@ function all() {
   return cache;
 }
 
-export const factsAvailable = isDesktop;
-export const factsWanted = () => isDesktop && store.get(OFF) !== "yes";
+const trackFacts = isPhone ? askPhone : askDesktop;
+
+export const factsAvailable = isDesktop || isPhone;
+export const factsWanted = () => factsAvailable && store.get(OFF) !== "yes";
 export const setFactsWanted = (on) => store.set(OFF, on ? "no" : "yes");
 
 const NOTES = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
@@ -91,6 +94,8 @@ export async function lookUp(track, findTracks) {
       console.info("Tempo lookup:", String(e));
       return pack(null); // offline or similar: try again next time
     }
+    // the phone cannot look for other versions yet
+    if (isPhone && !found[0]) return pack(null);
     facts[track.id] = found;
     const keys = Object.keys(facts);
     if (keys.length > MAX) delete facts[keys[0]];

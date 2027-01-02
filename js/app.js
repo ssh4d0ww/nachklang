@@ -10,6 +10,7 @@ import { createLibrary } from "./library.js";
 import { createHome } from "./home.js";
 import { createBeat } from "./beat.js";
 import { autostart, isDesktop, keepInTray, mediaKeys, setupDesktop } from "./desktop.js";
+import { allowInBrowser, connect as connectPhone, createPhoneApi, isPhone, openSpotify, phoneReport, setupPhone, turning } from "./phone.js";
 import { adjust, chosenColors, setupAdjust } from "./adjust.js";
 import { createCinema } from "./cinema.js";
 import { cache } from "./cache.js";
@@ -183,6 +184,7 @@ const cinema = createCinema({
   look: () => looks.current(),
   togglePlay: () => togglePlay(),
   toast: (t) => toast(t),
+  swipe: (dir) => skip(dir),
 });
 
 const looks = createLooks({ canvas: $("#look-canvas"), heroCanvas: $("#hero-canvas"), sheet: $("#sheet-looks"), picked: () => cinema.lookChanged(true) });
@@ -261,9 +263,10 @@ async function init() {
   applyTheme();
   setupDesktop({ toggle: () => press("play"), next: () => press("next"), previous: () => press("prev") });
   registerServiceWorker();
+  const phone = isPhone ? await preparePhone() : null;
 
   try {
-    if (await auth.handleRedirect()) {
+    if (!isPhone && await auth.handleRedirect()) {
       store.set(MODE_KEY, "spotify");
       toast("Connected to Spotify");
     }
@@ -273,8 +276,12 @@ async function init() {
 
   const wanted = new URLSearchParams(location.search).has("demo") ? "demo" : store.get(MODE_KEY);
   if (wanted === "demo") startDemo();
-  else if (auth.isLoggedIn()) startSpotify();
+  else if (isPhone) {
+    showLogin();
+    if (wanted === "phone" && auth.getClientId()) startPhone();
+  } else if (auth.isLoggedIn()) startSpotify();
   else showLogin();
+  phone?.start();
 
   requestAnimationFrame(tick);
 }
@@ -306,8 +313,99 @@ function startSpotify() {
   enterPlayer();
 }
 
+// ------------------------------------------------------------------
+// The Android app: the music plays in the Spotify app on the same phone
+// ------------------------------------------------------------------
+
+const phoneStatus = $("#phone-status");
+
+async function startPhone() {
+  const button = $("#btn-login");
+  button.disabled = true;
+  button.textContent = "Connecting…";
+  phoneStatus.hidden = true;
+  try {
+    await connectPhone(auth.getClientId());
+    phoneTries = 0;
+    store.set(MODE_KEY, "phone");
+    if (api?.kind === "phone") return refresh();
+    api = createPhoneApi();
+    enterPlayer();
+  } catch (e) {
+    log(`phone: ${e.code} ${e.message}`);
+    if (api?.kind === "phone") return lostPhone(e.message, e.code);
+    if (el.login.hidden) showLogin();
+    phoneStatus.hidden = false;
+    $("#phone-error").textContent = e.message;
+    $("#phone-code").textContent = e.code || "";
+    $("#btn-allow").hidden = e.code !== "UserNotAuthorizedException";
+  } finally {
+    button.disabled = false;
+    button.textContent = "Connect with Spotify";
+  }
+}
+
+// Android closes the Spotify app now and then. Try twice, then ask.
+let phoneTries = 0;
+
+function lostPhone(message, code) {
+  log(`phone lost: ${code}`);
+  if (api?.kind !== "phone") return;
+  if (phoneTries++ < 2) return setTimeout(startPhone, 1500 * phoneTries);
+  phoneTries = 0;
+  toast(message, 5000);
+  api = null;
+  showLogin();
+}
+
+// the back gesture closes what is open; false: nothing was
+function goBack() {
+  if (openSheetEl) closeSheet();
+  else if (cinema.pickerOpen()) cinema.closePicker();
+  else if (cinema.isOpen()) cinema.hide();
+  else if (el.player.hidden) return false;
+  else if (el.player.classList.contains("np-open")) closePlayer();
+  else if (!el.page.hidden) library.back();
+  else return false;
+  return true;
+}
+
+async function preparePhone() {
+  const about = await setupPhone({
+    changed: () => api?.kind === "phone" && refresh(),
+    lost: lostPhone,
+    back: goBack,
+    allowed: (ok, error) => (ok ? startPhone() : toast(error === "access_denied" ? "You did not allow it." : `Spotify says: ${error}`, 4000)),
+    cinema: { isOpen: cinema.isOpen, hide: cinema.hide, show: () => !el.player.hidden && (closeSheet(), cinema.show()) },
+    playing: () => !!state?.playing,
+  });
+  for (const [id, value] of [["package", about.package], ["fingerprint", about.fingerprint], ["redirect", about.redirect]]) {
+    const row = $(`#phone-setup [data-copy="${id}"]`);
+    row.querySelector("code").textContent = value;
+    row.addEventListener("click", () => navigator.clipboard.writeText(value).then(() => toast("Copied")));
+  }
+  $("#web-setup").hidden = true;
+  $("#phone-setup").hidden = false;
+  $("#btn-allow").addEventListener("click", () => allowInBrowser(auth.getClientId()));
+  const open = $("#btn-open-spotify");
+  open.hidden = false;
+  open.addEventListener("click", () => {
+    closeSheet();
+    openSpotify().catch(handleError);
+  });
+  const turn = $("#btn-turn");
+  turn.hidden = false;
+  turn.setAttribute("aria-checked", String(turning.get()));
+  turn.addEventListener("click", () => {
+    turning.set(!turning.get());
+    turn.setAttribute("aria-checked", String(turning.get()));
+  });
+  return about;
+}
+
 // log in to Spotify; the browser leaves the page here, the desktop app stays
 async function connect() {
+  if (isPhone) return startPhone();
   try {
     if (isDesktop) toast("Continue in your browser…", 4000);
     if (await auth.login({ speaker: speakerWanted() })) {
@@ -400,6 +498,7 @@ function startDemo() {
 function enterPlayer() {
   el.login.hidden = true;
   el.player.hidden = false;
+  document.documentElement.classList.toggle("phone-live", api.kind === "phone");
   el.demoBadge.hidden = api.kind !== "demo";
   $("#logout-label").textContent = api.kind === "demo" ? "End demo" : "Log out";
   el.menuTitle.textContent = "Nachklang";
@@ -468,6 +567,7 @@ function normalize(raw) {
     repeat: raw.repeat_state || "off",
     device: raw.device || null,
     contextUri: raw.context?.uri || null,
+    contextName: raw.context?.name || "",
     item,
   };
 }
@@ -655,6 +755,7 @@ function applyState(next) {
 function nextLook() {
   const shown = document.visibilityState === "visible";
   if (api?.kind === "demo") return 2000;
+  if (api?.kind === "phone") return 5000; // it reports changes by itself
   if (isOwnDevice(state?.device) && !state.inactive) return 5000; // costs no request
   const closed = gate.until("player");
   if (closed) return Math.min(closed - Date.now() + 500, 3600e3);
@@ -727,7 +828,7 @@ function followDj() {
 // what the music comes from, above the title
 function paintFrom() {
   const uri = state?.id && !state.inactive ? state.contextUri : "";
-  const name = !uri ? "" : uri === DJ_URI ? "DJ" : uri.endsWith(":collection") ? "Liked Songs" : library.nameOf(uri);
+  const name = !uri ? "" : uri === DJ_URI ? "DJ" : uri.endsWith(":collection") ? "Liked Songs" : library.nameOf(uri) || state.contextName;
   const text = state?.talking ? "The DJ is talking…" : name && `Playing from ${name}`;
   for (const box of [$("#hero-from"), $("#np-from")]) {
     box.hidden = !text;
@@ -994,7 +1095,7 @@ async function planAhead() {
 // Every second: is it clear what comes next? Before the song ends, a similar
 // one goes into the queue.
 function keepGoing() {
-  if (!state?.id || !state.playing || state.inactive || state.repeat !== "off" || onDj()) return;
+  if (!state?.id || !state.playing || state.inactive || state.repeat !== "off" || onDj() || api.kind === "phone") return;
   // again after 4, 8, 16 ... seconds, and not for ever
   const tries = nextTries.id === state.id ? nextTries.n : 0;
   if (nextFor !== state.id && tries < 6 && Date.now() - nextAsked > 2000 * 2 ** tries) return loadNextUp();
@@ -1181,8 +1282,13 @@ function setBackdrop(url) {
 // runs every frame: advance the progress smoothly
 let shownRatio = -1;
 
-function tick() {
+let lastTick = 0;
+
+function tick(at) {
   requestAnimationFrame(tick);
+  // the displays of new phones show 120 pictures a second, half of that saves the battery
+  if (isPhone && at - lastTick < 14) return;
+  lastTick = at;
   if (!state?.id) return;
   const hit = beat.frame(currentPosition(), { playing: state.playing, visible: !cinema.isOpen() && el.player.classList.contains("np-open") });
   cinema.frame({ beat: hit, playing: state.playing, position: currentPosition() });
@@ -2417,7 +2523,7 @@ function bindEvents() {
       });
     }
   }
-  $("#btn-report").addEventListener("click", () => navigator.clipboard.writeText([report(), ...gate.usage()].join("\n")).then(() => toast("Copied, you can paste it now"), () => toast("The report could not be copied.")));
+  $("#btn-report").addEventListener("click", () => (isPhone ? phoneReport() : Promise.resolve(gate.usage())).then((more) => navigator.clipboard.writeText([report(), ...more].join("\n"))).then(() => toast("Copied, you can paste it now"), () => toast("The report could not be copied.")));
   $("#btn-reload").addEventListener("click", async () => {
     // ask for the library again, keep what hardly ever changes
     await Promise.all(["/me/playlists", "/playlists", "/me/albums", "/me/tracks", "/me/shows"].map((p) => cache.drop(p)));
@@ -2427,6 +2533,7 @@ function bindEvents() {
   gate.onDoor(paintLimit);
   el.logout.addEventListener("click", () => {
     closeSheet();
+    if (api?.kind === "phone") setTimeout(() => location.reload(), 200);
     if (api?.kind === "spotify") {
       auth.logout();
       cache.drop();
@@ -2502,7 +2609,7 @@ function bindEvents() {
 
 function registerServiceWorker() {
   try {
-    if (!("serviceWorker" in navigator) || !window.isSecureContext || embedded || isDesktop) return;
+    if (!("serviceWorker" in navigator) || !window.isSecureContext || embedded || isDesktop || isPhone) return;
     // when a new version takes over: reload once so all files match
     const hadController = !!navigator.serviceWorker.controller;
     let reloaded = false;
