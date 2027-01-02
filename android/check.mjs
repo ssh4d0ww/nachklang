@@ -82,6 +82,7 @@ const turn = async (sideways) => {
 // only our own window, others may keep the display on as well
 const ours = () => sh("dumpsys window windows").split(/\n\s*Window #\d+ /).filter((w) => w.slice(0, 200).includes(`${APP}/`)).join("\n");
 const awake = () => /KEEP_SCREEN_ON/.test(ours());
+const why = () => ours().split("\n").map((l, i) => `${i}: ${l.trim()}`).filter((l) => /KEEP_SCREEN|Window\{| fl=|mAttrs/.test(l)).join(" // ").slice(0, 900);
 const cinema = "!document.querySelector('#cinema').hidden";
 
 adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk");
@@ -106,7 +107,7 @@ await wait(5000);
 shot("3-home");
 check("edges", (await page.run("parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))")) > 10, await page.run("['top','right','bottom','left'].map((x) => document.documentElement.style.getPropertyValue('--safe-' + x)).join(' ')"));
 if (!(await page.run("document.querySelector('#player').classList.contains('is-playing')"))) await page.run("document.querySelector('#dock-play').click()");
-check("display may turn off upright", ours().length > 200 && !awake());
+check("display may turn off upright", ours().length > 200 && !awake(), why());
 
 await turn(true);
 check("sideways: cinema", await page.run(cinema), await page.run("`${innerWidth} x ${innerHeight} at ${devicePixelRatio}`"));
@@ -139,7 +140,7 @@ await page.run("document.querySelector('#picker').hidden || document.querySelect
 
 await turn(false);
 check("upright: cinema is gone", !(await page.run(cinema)));
-check("upright: display may turn off", !awake());
+check("upright: display may turn off", !awake(), why());
 shot("7-upright");
 
 // the back gesture: first closes the menu, then puts the app away
