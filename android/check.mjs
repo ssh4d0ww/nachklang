@@ -131,10 +131,17 @@ check("first tap only wakes", await page.run("document.querySelector('#player').
 shot("5-buttons");
 console.log("places", await page.run(`JSON.stringify([".cinema-top", ".cinema-bottom", "#cinema-stage", "#cinema-stage .sg-row, #cinema-stage h2"].map((q) => { const b = document.querySelector(q)?.getBoundingClientRect(); return b && [q, ...[b.left, b.top, b.right, b.bottom].map(Math.round)].join(" "); }))`), await page.run("['top','right','bottom','left'].map((x) => document.documentElement.style.getPropertyValue('--safe-' + x)).join(' ')"));
 const song = "document.querySelector('#title').textContent";
-const before = await page.run(song);
-sh("input swipe 1900 700 1100 700 180");
-await wait(2500);
-check("swipe", before !== (await page.run(song)), `${before} -> ${await page.run(song)}`);
+for (const [name, from, to] of [["swipe left", 1900, 1100], ["swipe right", 1100, 1900], ["swipe left again", 1900, 1100]]) {
+  const before = await page.run(song);
+  sh(`input swipe ${from} 700 ${to} 700 250`);
+  let after = before;
+  // the emulator has no graphics card and is very slow
+  for (let i = 0; i < 12 && after === before; i++) {
+    await wait(1000);
+    after = await page.run(song);
+  }
+  check(name, before !== after, `${before} -> ${after}`);
+}
 for (const scene of ["sea", "peaks", "deep"]) {
   await page.run("document.querySelector('#cinema-look').click(); document.querySelector('#picker [data-show=scenes]').click()");
   await wait(1500);
