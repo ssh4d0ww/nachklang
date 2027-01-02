@@ -29,7 +29,7 @@ The official Spotify app can't be restyled on a phone. Nachklang is a separate i
 - **Player:** large cover, play/pause, previous/next, seek by dragging, shuffle, repeat (off / all / one), volume
 - **Motion:** covers fly between cards, playlists and the player, titles come into focus letter by letter, buttons spring back. Follows the system setting for reduced motion, with its own switch in the menu
 - **Cinema mode:** just the music in front of a living scene. 39 ready-made styles, from a turntable, a concert ticket and a radio dial to a black hole, rain on a window, a sunrise in orbit and northern lights; 30 scenes and 25 layouts can be mixed freely, or every song gets another style. The window to choose one shows each style live with the current song
-- **Your listening:** time per day, your loudest hour, top songs and artists
+- **Your listening:** time per day, your loudest hour, top songs and artists. Your devices can share their numbers through a private repository of your own GitHub account
 - **One design language:** glass panels that grow out of their button, a thumb that glides between tabs, colors from the music, and echo rings that travel on the beat
 - **Looks:** the same 30 living backgrounds for the player and the home screen, drawn on the graphics card and with live previews
 - **Worlds with real physics:** six scenes are small ray traced 3D worlds: light bent by a black hole, scattered in the air of the earth and bundled by waves under water, rings that follow Kepler, an ocean with real wave speeds and a flight over eroded mountains. The app measures the graphics card and picks the finest resolution that stays smooth
@@ -119,6 +119,8 @@ js/calm.js            questions to Spotify that can wait
 js/cinema.js          cinema mode with the cover carousel
 js/scenes.js          its backgrounds (WebGL shaders)
 js/stats.js           listening stats and the local listening log
+js/sync.js            the same stats on all devices, through a private GitHub repository
+js/phone.js           the Android app: controls the Spotify app (shell in android/)
 js/play.js            tilting covers, light that follows the mouse, rings and hearts
 js/themes.js          color themes
 js/scroll.js          a wheel that glides

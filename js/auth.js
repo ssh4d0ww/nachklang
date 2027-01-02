@@ -118,6 +118,14 @@ export async function login({ speaker = false } = {}) {
   }
 }
 
+// The Android app: Spotify's own window asks (js/phone.js) and gives back a code
+export async function loginWith(ask, redirectUri) {
+  const scopes = [...CONFIG.scopes, "app-remote-control"];
+  const params = new URL(await buildLoginUrl(redirectUri, scopes)).searchParams;
+  const { code, state } = await ask({ clientId: getClientId(), scopes, state: params.get("state"), challenge: params.get("code_challenge") });
+  await completeLogin(new URLSearchParams({ code, state }), redirectUri);
+}
+
 // After login Spotify sends us back with ?code=...
 // Returns true if a login was just completed.
 export async function handleRedirect() {
@@ -158,6 +166,8 @@ async function completeLogin(params, redirectUri) {
 }
 
 let refreshing = null;
+let lost = () => {}; // called when Spotify no longer accepts the login
+export const onLost = (f) => (lost = f);
 
 async function refresh() {
   const current = readToken();
@@ -175,6 +185,7 @@ async function refresh() {
     // network/server error: keep the token, try again later
     if (res.status >= 500) throw new Error("Spotify is not reachable right now.");
     logout();
+    setTimeout(lost);
     throw new AuthError("Please reconnect to Spotify.");
   }
   return saveToken(await res.json(), current);

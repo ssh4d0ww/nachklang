@@ -147,7 +147,7 @@
               </button>
             </section>
             <button class="week-strip" id="week-strip" aria-label="Your listening" hidden></button>
-            <p class="fine phone-note">First test on Android: the library, search and the queue come next. Choose your music in Spotify, then turn the phone sideways.</p>
+            <button class="phone-note" id="btn-lists"><span class="set-icon" style="--h:265"><i data-icon="library"></i></span><span class="set-text">Connect your library<small>For your playlists, search and the queue. Spotify asks you once.</small></span><i data-icon="chevron" class="set-chev"></i></button>
             <div class="segmented lib-filter" id="lib-filter" role="group" aria-label="Show" hidden></div>
             <section class="cards" id="cards" aria-label="Your library"></section>
             <section class="shelf-box" id="mixes-section" hidden>
@@ -390,6 +390,26 @@
     <p class="fine sheet-note">The quickest way: drag a playlist from Spotify and drop it anywhere in Nachklang. Or copy its link there (Share, “Copy link”). That also works for Daily Mix, Discover Weekly and every other playlist Spotify makes for you.</p>
   </section>
 
+  <section class="sheet panel" id="sheet-sync" aria-label="Same listening stats on all devices">
+    <div class="sheet-grip"></div>
+    <div class="side-head"><h3>Stats on all devices</h3><button class="icon-btn sheet-close" data-close aria-label="Close"><i data-icon="close"></i></button></div>
+    <div id="sync-setup">
+      <p class="fine sheet-note">Your listening times meet in a private repository of your own GitHub account. Only you can see it, and Nachklang gets a key that opens nothing else.</p>
+      <ol class="sync-steps">
+        <li><b>Create the repository</b><small>Only once, not on every device. Everything is filled in, just press the green button.</small><a class="btn-pill" data-web="repo" target="_blank" rel="noopener">Open GitHub</a></li>
+        <li><b>Create a key</b><small>Under “Repository access” choose “Only select repositories” and there nachklang-stats. The rest is filled in.</small><a class="btn-pill" data-web="key" target="_blank" rel="noopener">Open GitHub</a></li>
+        <li><b>Paste the key here</b><small>It stays on this device. Do not send it to anybody.</small>
+          <form id="sync-form"><label class="search"><input id="sync-key" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false" aria-label="Key from GitHub"></label><button class="btn-pill primary" type="submit">Connect</button></form>
+          <p class="sync-error" id="sync-error" role="alert"></p></li>
+      </ol>
+    </div>
+    <div id="sync-on" hidden>
+      <ul class="sync-devices" id="sync-devices"></ul>
+      <p class="fine sheet-note" id="sync-info"></p>
+      <div class="sync-actions"><button class="btn-pill" id="sync-now">Sync now</button><button class="btn-pill" id="sync-off">Disconnect this device</button></div>
+    </div>
+  </section>
+
   <section class="sheet panel" id="sheet-menu" aria-label="Menu">
     <div class="sheet-grip"></div>
     <div class="side-head">
@@ -435,6 +455,7 @@
         <button class="set-row" id="btn-autostart" role="switch" aria-checked="false" hidden><span class="set-icon" style="--h:95"><i data-icon="power"></i></span><span class="set-text">Start with Windows</span><span class="switch"></span></button>
         <button class="set-row" id="btn-turn" role="switch" aria-checked="true" hidden><span class="set-icon" style="--h:200"><i data-icon="expand"></i></span><span class="set-text">Cinema when you turn the phone<small>Also works while the rotation lock is on</small></span><span class="switch"></span></button>
         <button class="set-row" id="btn-keys" role="switch" aria-checked="false" hidden><span class="set-icon" style="--h:265"><i data-icon="play"></i></span><span class="set-text">Media keys everywhere<small>Previous, pause and next also work in other windows</small></span><span class="switch"></span></button>
+        <button class="set-row" id="btn-sync"><span class="set-icon" style="--h:160"><i data-icon="stats"></i></span><span class="set-text">Same listening stats on all devices<small id="sync-state">Off</small></span><i data-icon="chevron" class="set-chev"></i></button>
         <button class="set-row" id="btn-report"><span class="set-icon" style="--h:200"><i data-icon="link"></i></span><span class="set-text">Copy a report<small>What happened to the music lately, for finding mistakes</small></span></button>
         <button class="set-row" id="btn-reload"><span class="set-icon" style="--h:240"><i data-icon="reload"></i></span><span class="set-text">Reload</span><i data-icon="chevron" class="set-chev"></i></button>
       </div>

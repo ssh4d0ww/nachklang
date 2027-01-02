@@ -13,6 +13,7 @@ export const listenForLogin = () => T.core.invoke("login_listen");
 export const trackFacts = (ids) => T.core.invoke("track_facts", { ids });
 export const similarSongs = (seeds) => T.core.invoke("similar_songs", { seeds });
 export const linkCard = (kind, id) => T.core.invoke("link_card", { kind, id });
+export const openPage = (url) => T.core.invoke("open_page", { url });
 export const waitForLogin = (url) => T.core.invoke("login_wait", { url });
 
 // actions: { toggle, next, previous }

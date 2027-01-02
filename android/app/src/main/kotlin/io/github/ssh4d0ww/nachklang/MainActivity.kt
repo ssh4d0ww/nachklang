@@ -27,7 +27,7 @@ import androidx.webkit.WebViewFeature
 import com.spotify.sdk.android.auth.AuthorizationClient
 import com.spotify.sdk.android.auth.AuthorizationRequest
 import com.spotify.sdk.android.auth.AuthorizationResponse
-import com.spotify.sdk.android.auth.PKCEInformationFactory
+import com.spotify.sdk.android.auth.PKCEInformation
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -164,12 +164,13 @@ class MainActivity : Activity() {
             when (val what = m.getString("do")) {
                 "hello" -> done(about(), null)
                 "connect" -> spotify.connect(m.getString("clientId"), m.optBoolean("ask")) { e -> done(true, e) }
-                "allow" -> allow(m.getString("clientId"), ::done)
+                "allow" -> allow(m, ::done)
                 "wake" -> {
                     openSpotify()
                     spotify.wake(m.getString("clientId")) { e -> done(true, e) }
                 }
                 "facts" -> facts(m.getString("path"), ::done)
+                "card" -> card(m.getString("kind"), m.getString("id"), ::done)
                 "cinema" -> done(cinema(m.getBoolean("open"), m.getBoolean("awake")), null)
                 "turn" -> done(turnWith(m.getBoolean("on")), null)
                 "copy" -> done(copy(m.getString("text")), null)
@@ -228,12 +229,15 @@ class MainActivity : Activity() {
     /**
      * Spotify's own window "Do you allow this app?", opened by Spotify's login
      * library. It also says what is wrong if the app is not set up correctly.
-     * The code it gives back is not needed, only that Spotify knows the answer.
+     * The page gets a code for it and turns that into a login (js/auth.js); only
+     * the page knows the secret (PKCE) that is needed for this.
      */
-    private fun allow(clientId: String, done: (Any?, Throwable?) -> Unit) {
-        val request = AuthorizationRequest.Builder(clientId, AuthorizationResponse.Type.CODE, Spotify.REDIRECT)
-            .setScopes(arrayOf("app-remote-control"))
-            .setPkceInformation(PKCEInformationFactory.create())
+    private fun allow(m: JSONObject, done: (Any?, Throwable?) -> Unit) {
+        val scopes = m.getJSONArray("scopes")
+        val request = AuthorizationRequest.Builder(m.getString("clientId"), AuthorizationResponse.Type.CODE, Spotify.REDIRECT)
+            .setScopes(Array(scopes.length()) { scopes.getString(it) })
+            .setState(m.getString("state"))
+            .setPkceInformation(PKCEInformation.sha256("", m.getString("challenge")))
             .build()
         asked = done
         AuthorizationClient.openLoginActivity(this, ALLOW, request)
@@ -246,6 +250,8 @@ class MainActivity : Activity() {
         val answer = if (resultCode == RESULT_OK) AuthorizationClient.getResponse(resultCode, data) else null
         asked?.invoke(JSONObject()
             .put("ok", answer?.type == AuthorizationResponse.Type.CODE)
+            .put("code", answer?.code ?: "")
+            .put("state", answer?.state ?: "")
             .put("error", if (answer == null) "cancelled" else answer.error ?: answer.type.name), null)
         asked = null
     }
@@ -253,16 +259,26 @@ class MainActivity : Activity() {
     /** Tempo and key of songs from ReccoBeats, which does not answer to web pages. */
     private fun facts(path: String, done: (Any?, Throwable?) -> Unit) {
         require(path.startsWith("/") && !path.contains(".."))
+        read("https://api.reccobeats.com/v1$path", done)
+    }
+
+    /** Name and cover behind a Spotify link, from Spotify's public link preview. */
+    private fun card(kind: String, id: String, done: (Any?, Throwable?) -> Unit) {
+        require(kind in setOf("playlist", "album", "artist", "track", "show", "episode") && id.matches(Regex("[A-Za-z0-9]{22}")))
+        read("https://open.spotify.com/oembed?url=https%3A%2F%2Fopen.spotify.com%2F$kind%2F$id", done)
+    }
+
+    private fun read(address: String, done: (Any?, Throwable?) -> Unit) {
         thread {
             val result = runCatching {
-                val c = URL("https://api.reccobeats.com/v1$path").openConnection() as HttpURLConnection
+                val c = URL(address).openConnection() as HttpURLConnection
                 c.connectTimeout = 8000
                 c.readTimeout = 8000
                 try {
                     when (c.responseCode) {
                         200 -> c.inputStream.use { it.readBytes().decodeToString() }
-                        400, 404 -> "{}" // it does not know this song
-                        else -> throw IllegalStateException("ReccoBeats: ${c.responseCode}")
+                        in 400..404 -> "{}" // nothing known about it
+                        else -> throw IllegalStateException("${c.url.host}: ${c.responseCode}")
                     }
                 } finally {
                     c.disconnect()

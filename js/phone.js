@@ -1,7 +1,8 @@
 // Everything that only exists in the Android app (see android/). There the music
 // plays in the Spotify app of the phone. Spotify's library for Android tells us
 // what happens there and passes on commands, so nothing of this costs a request
-// to Spotify's servers. Lists and search need those and are still to come.
+// to Spotify's servers. Only the library, search and the queue need those.
+import { cache } from "./cache.js";
 import { store } from "./store.js";
 
 const P = window.nkPhone;
@@ -112,15 +113,25 @@ function remember(track) {
 const DEVICE = { id: "this-phone", name: "This phone", type: "Smartphone", is_active: true, supports_volume: false, volume_percent: 100 };
 const REPEAT = ["off", "track", "context"];
 
-export function createPhoneApi() {
+// lists: the Web API (js/api.js) once the login allows it. The library, search
+// and the queue come from there; what plays is always up to the Spotify app.
+export function createPhoneApi(lists = null) {
   const none = async () => ({ items: [], total: 0, next: null });
   const nothing = async () => null;
   const later = async () => {
-    throw new PhoneError("This comes with the next version of the Android app.", "later");
+    throw new PhoneError("Connect your library first.", "later");
   };
 
   async function play(device, body) {
     if (!body || (!body.uris && !body.context_uri)) return call("resume");
+    // the Spotify app can start a list, but not at a certain song without its place
+    if (lists && (body.uris?.length > 1 || body.offset?.uri)) {
+      try {
+        return await lists.play(undefined, body);
+      } catch {
+        // for example if nothing has played for a while: do it step by step
+      }
+    }
     if (body.context_uri) {
       if (body.offset?.position != null) return call("playAt", { uri: body.context_uri, index: body.offset.position });
       return call("play", { uri: body.offset?.uri || body.context_uri });
@@ -131,9 +142,25 @@ export function createPhoneApi() {
     return null;
   }
 
+  // the library is different now: forget what was known about it
+  const heart = async (what, uri) => {
+    const r = await call(what, { uri });
+    for (const path of ["/me/library", "/me/tracks"]) cache.drop(path);
+    return r;
+  };
+  const single = (uris) => typeof uris === "string" && uris.startsWith("spotify:track:");
+
   return {
+    me: nothing, search: async () => ({}), findTracks: async () => ({ tracks: { items: [] } }), findPlaylists: async () => ({ playlists: { items: [] } }),
+    top: none, myPlaylists: none, playlistItems: none, savedTracks: none, savedAlbums: none, savedShows: none,
+    albumTracks: none, showEpisodes: none, artistAlbums: none,
+    playlist: later, show: later, album: later, artist: later, track: later,
+    queue: async () => ({ currently_playing: now?.item || null, queue: [] }),
+    recent: async () => ({ items: recent() }),
+    ...lists,
+
     kind: "phone",
-    me: nothing,
+    lists: !!lists,
     async playbackState() {
       if (!now?.item) return now ? { device: DEVICE, item: null } : null;
       const progress = Math.min(now.item.duration_ms, now.position + (now.playing ? performance.now() - now.at : 0));
@@ -157,24 +184,27 @@ export function createPhoneApi() {
     volume: nothing,
     devices: async () => ({ devices: [DEVICE] }),
     transfer: () => call("here"),
-    queue: async () => ({ currently_playing: now?.item || null, queue: [] }),
     addToQueue: (uri) => call("queue", { uri }),
-    recent: async () => ({ items: recent() }),
-    isSaved: async (uri) => [await call("isSaved", { uri })],
-    save: (uri) => call("save", { uri }),
-    unsave: (uri) => call("unsave", { uri }),
-    top: none, myPlaylists: none, playlistItems: none, savedTracks: none, savedAlbums: none, savedShows: none,
-    albumTracks: none, showEpisodes: none, artistAlbums: none,
-    playlist: later, show: later, album: later, artist: later, track: later,
-    search: async () => ({}), findTracks: async () => ({ tracks: { items: [] } }), findPlaylists: async () => ({ playlists: { items: [] } }),
+    isSaved: async (uris) => (single(uris) || !lists ? [await call("isSaved", { uri: [uris].flat()[0] })] : lists.isSaved(uris)),
+    save: (uris) => (single(uris) || !lists ? heart("save", [uris].flat()[0]) : lists.save(uris)),
+    unsave: (uris) => (single(uris) || !lists ? heart("unsave", [uris].flat()[0]) : lists.unsave(uris)),
   };
 }
 
 // ---- connecting ----
 
-// ask: a person has pressed the button, so Spotify may open its own window. The
-// phone itself makes sure that there is always an answer.
-export async function connect(clientId, ask, step = () => {}) {
+// Spotify's window "Do you allow this app?". wanted: { clientId, scopes, state, challenge }
+export async function allow(wanted) {
+  const answer = await call("allow", wanted);
+  if (answer.error === "cancelled") throw new PhoneError("The permission window was closed before you agreed.", "Cancelled");
+  if (!answer.ok) throw new PhoneError(HINTS.NotAllowed, "NotAllowed", answer.error);
+  return answer;
+}
+
+// ask: a person has pressed the button, so Spotify may open its own window.
+// permit() asks for everything Nachklang needs. The phone itself makes sure that
+// there is always an answer.
+export async function connect(clientId, ask, permit, step = () => {}) {
   try {
     step(`connect, ask ${ask}`);
     return await call("connect", { clientId, ask });
@@ -183,10 +213,8 @@ export async function connect(clientId, ask, step = () => {}) {
     if (!ask || e.code !== "UserNotAuthorizedException") throw e;
   }
   step("open Spotify's permission window");
-  const answer = await call("allow", { clientId });
-  step(`permission: ${answer.ok ? "yes" : answer.error}`);
-  if (answer.error === "cancelled") throw new PhoneError("The permission window was closed before you agreed.", "Cancelled");
-  if (!answer.ok) throw new PhoneError(HINTS.NotAllowed, "NotAllowed", answer.error);
+  await permit();
+  step("permission: yes");
   try {
     return await call("connect", { clientId, ask });
   } catch (e) {
@@ -212,6 +240,12 @@ export const trackFacts = (ids) =>
       return f ? { bpm: within(f.tempo, 40, 260), loudness: within(f.loudness, -40, -0.01), key: within(f.key, 0, 11), mode: f.mode, sound: null } : {};
     })
   );
+
+// name and cover behind a link, like desktop/src/links.rs does it
+export async function linkCard(kind, id) {
+  const { title, thumbnail_url } = JSON.parse(await call("card", { kind, id }));
+  return title ? { title, image: thumbnail_url } : null;
+}
 
 // ---- turning the phone, full screen, display on ----
 

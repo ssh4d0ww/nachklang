@@ -1,6 +1,7 @@
 // Listening stats. Top songs and artists come from Spotify. Spotify has no
 // listening times, only the last 50 plays, so Nachklang keeps its own small log
-// of when something was played. It stays on this device. Two kinds of plays:
+// of when something was played. It stays on this device, unless you connect your
+// devices (js/sync.js). Two kinds of plays:
 //   counted here (js/listening.js): [end in s, heard seconds, track id, start in s]
 //   reported by Spotify:            [time in s, length in s, track id]
 import { icon } from "./icons.js";
@@ -17,7 +18,7 @@ export const RANGES = [
   ["long_term", "1 year"],
 ];
 
-function load() {
+export function load() {
   try {
     const list = JSON.parse(store.get(KEY) || "[]");
     return Array.isArray(list) ? list : [];
@@ -54,6 +55,39 @@ function save(plays) {
   } catch {
     /* storage full: the log then stays as it is */
   }
+}
+
+// The plays of several devices in one list. One device plays, another one often
+// watches and counts as well, so the same seconds must not count twice.
+export function together(own, others) {
+  if (!others.some((l) => l.length)) return own;
+  const all = [own, ...others].flat();
+  const songs = new Map(); // id -> what was counted, never overlapping
+  const out = [];
+  for (const [end, heard, id, start] of all.filter((p) => p.length === 4).sort((a, b) => a[3] - b[3])) {
+    const list = songs.get(id) || songs.set(id, []).get(id);
+    const before = list.at(-1);
+    const shared = before ? Math.min(before[0], end) - start : -1;
+    if (shared > 0 || (before && start === before[3])) {
+      // both heard it, or one went on where the other one stopped
+      const span = Math.max(before[0], end) - before[3];
+      before[1] = Math.min(span, Math.max(before[1], heard, before[1] + heard - shared));
+      before[0] = Math.max(before[0], end);
+      continue;
+    }
+    const play = [end, heard, id, start];
+    list.push(play);
+    out.push(play);
+  }
+  const reported = new Set();
+  for (const play of all) {
+    if (play.length !== 3) continue;
+    const [at, , id] = play;
+    if (reported.has(at) || songs.get(id)?.some(([end, , , start]) => at > start - 45 && at < end + 90)) continue;
+    reported.add(at);
+    out.push(play);
+  }
+  return out.sort((a, b) => a[0] - b[0]);
 }
 
 // played_at is the end of a play. A skipped track must not count in full, so
@@ -115,7 +149,10 @@ export function createStats(ctx) {
   }
 
   // the song that is playing now counts too
-  const log = () => [...(ctx.api().kind === "demo" ? ctx.api().plays() : load()), ctx.live()].filter(Boolean);
+  const log = () => {
+    if (ctx.api().kind === "demo") return [...ctx.api().plays(), ctx.live()].filter(Boolean);
+    return together([...load(), ctx.live()].filter(Boolean), ctx.others());
+  };
 
   function week() {
     const s = summarize(log());
@@ -131,7 +168,7 @@ export function createStats(ctx) {
         <div class="st-bars">${s.days.map((d, i) => `<div class="st-day${i === 6 ? " is-today" : ""}">
           <span class="st-value">${d.seconds ? duration(d.seconds) : ""}</span>
           <span class="st-bar" style="--h:${(d.seconds / max).toFixed(3)};--i:${i}"></span><span>${day(d.date)}</span></div>`).join("")}</div>
-        <p class="fine">Counted by Nachklang on this device${s.since ? ` since ${new Date(s.since * 1000).toLocaleDateString("en", { day: "numeric", month: "long" })}` : ""}. Every second heard here counts at once. What you play elsewhere comes from Spotify, which only reports the last 50 plays.</p>
+        <p class="fine">Counted by Nachklang on ${ctx.devices() > 1 ? `your ${ctx.devices()} devices` : "this device"}${s.since ? ` since ${new Date(s.since * 1000).toLocaleDateString("en", { day: "numeric", month: "long" })}` : ""}. Every second heard here counts at once. What you play elsewhere comes from Spotify, which only reports the last 50 plays.</p>
       </section>`;
   }
 

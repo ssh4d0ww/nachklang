@@ -3,6 +3,7 @@
 // the history says which ones were played, Spotify's public link preview
 // (oEmbed) gives the name and the cover, and the player accepts them.
 import { isDesktop, linkCard } from "./desktop.js";
+import { isPhone, linkCard as phoneCard } from "./phone.js";
 import { store } from "./store.js";
 
 const KEY = "nk.links"; // { playlistId: { name, img, at (last played), seen (looked up), kept } }
@@ -25,6 +26,7 @@ export const parseLinks = (text) => String(text || "").split(/(?=https?:|spotify
 async function describe(kind, id) {
   try {
     if (isDesktop) return await linkCard(kind, id);
+    if (isPhone) return await phoneCard(kind, id);
     const r = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/${kind}/${id}`)}`);
     if (!r.ok) return null;
     const card = await r.json();

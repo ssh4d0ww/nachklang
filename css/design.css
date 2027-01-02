@@ -2647,20 +2647,168 @@ a.btn-pill.primary {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* what needs lists from Spotify's servers comes with the next version */
+/* the music plays in the Spotify app of the phone, that decides about these */
+.phone-live :is(#btn-device, #menu-devices, #btn-radio) {
+  display: none;
+}
+
+/* not logged in for the library yet */
 .phone-note {
   display: none;
 }
 
-.phone-live .phone-note {
-  display: block;
-  margin: 4px 2px 0;
+.phone-plain .phone-note {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 14px 16px;
+  text-align: left;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 0.06);
 }
 
-.phone-live :is(.mainbar .search, #btn-library, #hero-surprise, #lib-filter, #cards, #mixes-section, #btn-queue, #btn-device, #menu-devices, #btn-radio, #btn-reload, .set-row:has(#surprise-style)) {
+.phone-plain .phone-note:active {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.phone-plain .phone-note:disabled {
+  opacity: 0.5;
+}
+
+.phone-plain :is(.mainbar .search, #btn-library, #hero-surprise, #lib-filter, #cards, #mixes-section, #btn-queue, #btn-reload, .set-row:has(#surprise-style)) {
   display: none;
 }
 
-.phone-live .mainbar #btn-menu {
+.phone-plain .mainbar #btn-menu {
   margin-left: auto;
+}
+
+/* ---------------------------------------------------------------
+   The same stats on all devices (js/sync.js)
+   --------------------------------------------------------------- */
+
+#sheet-sync {
+  overflow-y: auto;
+}
+
+.sync-steps,
+.sync-devices {
+  display: grid;
+  gap: 18px;
+  margin: 18px 0 4px;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.sync-steps li {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  position: relative;
+  padding-left: 42px;
+  counter-increment: step;
+}
+
+.sync-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.1);
+  font-weight: 650;
+  font-size: 14px;
+}
+
+.sync-steps small,
+.sync-devices small {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.sync-steps .btn-pill {
+  margin-top: 6px;
+  text-decoration: none;
+}
+
+#sync-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+#sync-form .search {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  margin: 0;
+}
+
+#sync-form input {
+  min-width: 0;
+  width: 100%;
+}
+
+#sync-form .btn-pill {
+  margin: 0;
+  flex: none;
+}
+
+.sync-error {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #ff9d9d;
+}
+
+.sync-error:empty {
+  display: none;
+}
+
+.sync-devices {
+  gap: 2px;
+}
+
+.sync-devices li {
+  display: grid;
+  gap: 2px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.05);
+}
+
+.sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.sync-actions :disabled,
+#sync-form :disabled {
+  opacity: 0.5;
+}
+
+/* phones: the search inside a list gets its own line */
+@media (max-width: 560px) {
+  .detail-actions {
+    flex-wrap: wrap;
+  }
+
+  .detail-actions .detail-search {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+    margin: 4px 0 0;
+  }
 }

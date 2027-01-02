@@ -144,6 +144,9 @@ check("edges", (await page.run("parseFloat(getComputedStyle(document.documentEle
 if (!(await page.run("document.querySelector('#player').classList.contains('is-playing')"))) await page.run("document.querySelector('#dock-play').click()");
 check("display may turn off upright", ours().length > 200 && !(await awake()));
 
+const github = await page.run("fetch('https://api.github.com/rate_limit', { headers: { 'X-GitHub-Api-Version': '2022-11-28' } }).then((r) => r.status, (e) => String(e))");
+check("may talk to GitHub", github === 200 || github === 403 || github === 429, String(github));
+
 await turn(true);
 check("sideways: cinema", await page.run(cinema), await page.run("`${innerWidth} x ${innerHeight} at ${devicePixelRatio}`"));
 check("sideways: display stays on", await awake());

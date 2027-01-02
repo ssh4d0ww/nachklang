@@ -79,7 +79,7 @@ fn main() {
                 .build(),
         )
         .manage(login::Login::default())
-        .invoke_handler(tauri::generate_handler![facts::track_facts, login::login_listen, login::login_wait, facts::similar_songs, links::link_card, keys::media_keys, limit::ask_limit])
+        .invoke_handler(tauri::generate_handler![facts::track_facts, login::login_listen, login::login_wait, facts::similar_songs, links::link_card, links::open_page, keys::media_keys, limit::ask_limit])
         .setup(|app| {
             tray(app)?;
             Ok(())

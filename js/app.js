@@ -9,14 +9,15 @@ import { icon, deviceIcon, hydrateIcons } from "./icons.js";
 import { createLibrary } from "./library.js";
 import { createHome } from "./home.js";
 import { createBeat } from "./beat.js";
-import { autostart, isDesktop, keepInTray, mediaKeys, setupDesktop } from "./desktop.js";
-import { connect as connectPhone, createPhoneApi, isPhone, openSpotify, phoneReport, setupPhone, turning, wakeSpotify } from "./phone.js";
+import { autostart, isDesktop, keepInTray, mediaKeys, setupDesktop, openPage } from "./desktop.js";
+import { allow, connect as connectPhone, createPhoneApi, isPhone, openSpotify, phoneReport, setupPhone, turning, wakeSpotify } from "./phone.js";
 import { adjust, chosenColors, setupAdjust } from "./adjust.js";
 import { createCinema } from "./cinema.js";
 import { cache } from "./cache.js";
 import * as gate from "./gate.js";
 import { createListening } from "./listening.js";
-import { add, createStats, record } from "./stats.js";
+import { add, createStats, record, load as loadPlays } from "./stats.js";
+import { createSync, REPO as SYNC_REPO } from "./sync.js";
 import { hearts, nudge, rings, setupPlay } from "./play.js";
 import { createSpeaker, levelWanted, setLevelWanted, setSpeakerWanted, speakerWanted } from "./speaker.js";
 import { factsAvailable, factsWanted, knownFacts, lookUp, setFactsWanted, typicalTempo } from "./facts.js";
@@ -121,7 +122,7 @@ const library = createLibrary({
     if (tab === "queue") loadList();
   },
   highlight: () => highlight(),
-  needsReconnect: () => api?.kind === "spotify" && auth.missingScopes(["playlist-read-private"]).length > 0,
+  needsReconnect: () => asksSpotify() && auth.missingScopes(["playlist-read-private"]).length > 0,
   reconnect: () => connect(),
   toast: (t) => toast(t),
   handleError: (e) => handleError(e),
@@ -169,13 +170,29 @@ const links = createLinks({
 });
 let stars = []; // favorite artists
 
+// the same numbers on every device (js/sync.js)
+const sync = createSync({
+  own: loadPlays,
+  name: () => (isPhone ? phoneName : isDesktop ? "Windows PC" : /iPhone|iPad/.exec(navigator.userAgent)?.[0] || "Browser"),
+  changed: () => {
+    if (api && api.kind !== "demo" && recentAt) paintTimes();
+  },
+});
+let phoneName = "Phone";
+
 // the demo only remembers plays until it is closed
-const listening = createListening({ done: (play) => (api?.kind === "demo" ? api.addPlay(play) : add(play)) });
+const listening = createListening({ done: (play) => {
+  if (api?.kind === "demo") return api.addPlay(play);
+  add(play);
+  sync.soon();
+} });
 
 const stats = createStats({
+  others: () => sync.others(),
+  devices: () => sync.status()?.devices.length || 1,
   live: () => listening.play(),
   api: () => api,
-  locked: () => api?.kind === "spotify" && auth.missingScopes(["user-top-read"]).length > 0,
+  locked: () => api?.kind === "phone" && !api.lists || asksSpotify() && auth.missingScopes(["user-top-read"]).length > 0,
 });
 
 const cinema = createCinema({
@@ -203,7 +220,7 @@ adjusting = setupAdjust({
 // the same API for everything that can wait
 let patient = null;
 const patientApi = () => {
-  if (patient?.of !== api) patient = { of: api, api: api.kind === "spotify" ? calm(api) : api };
+  if (patient?.of !== api) patient = { of: api, api: asksSpotify() ? calm(api) : api };
   return patient.api;
 };
 
@@ -238,6 +255,8 @@ const embedded = (() => {
 const wide = window.matchMedia("(min-width: 900px) and (min-height: 560px)");
 
 let api = null;
+// does it get its lists from Spotify's servers? On the phone that needs a login.
+const asksSpotify = () => api?.kind === "spotify" || !!api?.lists;
 let state = null; // processed playback state (see normalize)
 let fetchedAt = 0; // when state.progress was measured
 let pollTimer = null;
@@ -283,7 +302,76 @@ async function init() {
   else showLogin();
   phone?.start();
 
+  sync.start();
+  paintSync();
   requestAnimationFrame(tick);
+}
+
+// ---- Settings: the same stats on all devices ----
+
+function paintSync() {
+  const s = sync.status();
+  $("#sync-setup").hidden = !!s;
+  $("#sync-on").hidden = !s;
+  const ago = (at) => {
+    const m = Math.round((Date.now() - at) / 60000);
+    return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+  };
+  $("#sync-state").textContent = !s ? "Off. Right now every device counts for itself" : s.error || (s.last ? `${s.devices.length} ${s.devices.length === 1 ? "device" : "devices"}, up to date ${ago(s.last)}` : "Connecting…");
+  if (!s) return;
+  $("#sync-devices").innerHTML = s.devices.map(() => `<li><b></b><small></small></li>`).join("");
+  s.devices.forEach((d, i) => {
+    const li = $("#sync-devices").children[i];
+    li.querySelector("b").textContent = d.here ? `${d.name} (this one)` : d.name;
+    li.querySelector("small").textContent = d.at ? `Last song ${ago(d.at * 1000)}` : "Nothing heard yet";
+  });
+  $("#sync-info").textContent = s.error || `In the private repository ${s.owner}/${SYNC_REPO}. New plays arrive within about ten minutes, or at once when you open Nachklang.`;
+}
+
+function bindSync() {
+  const links = { repo: `https://github.com/new?${new URLSearchParams({ name: SYNC_REPO, visibility: "private", description: "Listening times of Nachklang" })}`, key: `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: "Nachklang", description: "Lets Nachklang keep the listening stats of your devices in sync", expires_in: "none", contents: "write" })}` };
+  for (const a of document.querySelectorAll("#sheet-sync [data-web]")) {
+    a.href = links[a.dataset.web];
+    a.addEventListener("click", (e) => {
+      if (!isDesktop) return;
+      e.preventDefault();
+      openPage(a.href).catch((err) => toast(String(err), 4000));
+    });
+  }
+  const error = $("#sync-error");
+  $("#sync-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const field = $("#sync-key");
+    const button = e.currentTarget.querySelector("button");
+    button.disabled = true;
+    error.textContent = "";
+    try {
+      await sync.connect(field.value);
+      field.value = "";
+      toast("Your devices count together now");
+    } catch (err) {
+      error.textContent = err.message;
+    } finally {
+      button.disabled = false;
+      paintSync();
+    }
+  });
+  $("#sync-now").addEventListener("click", async (e) => {
+    e.currentTarget.disabled = true;
+    await sync.now();
+    $("#sync-now").disabled = false;
+    paintSync();
+  });
+  $("#sync-off").addEventListener("click", () => {
+    sync.disconnect();
+    paintSync();
+    toast("This device counts for itself again");
+  });
+  $("#btn-sync").addEventListener("click", (e) => {
+    paintSync();
+    openSheet($("#sheet-sync"), e.currentTarget);
+  });
+  setInterval(() => !el.settings.hidden && paintSync(), 20000);
 }
 
 function showLogin() {
@@ -339,14 +427,14 @@ async function startPhone(how = "") {
     if (how === "wake") {
       step("wake Spotify");
       await wakeSpotify(id);
-    } else await connectPhone(id, how === "ask", step);
+    } else await connectPhone(id, how === "ask", () => permitPhone(step), step);
     step("connected");
     if (api?.kind === "demo") return; // started in the meantime
     phoneTries = 0;
     store.set(MODE_KEY, "phone");
     if (api?.kind === "phone") refresh();
     else {
-      api = createPhoneApi();
+      api = phoneApi();
       enterPlayer();
     }
   } catch (e) {
@@ -364,6 +452,50 @@ async function startPhone(how = "") {
     phoneBusy = false;
     button.disabled = false;
     button.textContent = "Connect with Spotify";
+  }
+}
+
+const phoneApi = () => createPhoneApi(auth.isLoggedIn() && !auth.missingScopes().length ? createSpotifyApi() : null);
+
+// Spotify's window asks for everything at once. What it gives back is the login
+// for the library; without it, controlling the music still works.
+async function permitPhone(step = () => {}) {
+  let allowed = false;
+  try {
+    await auth.loginWith(async (wanted) => {
+      const answer = await allow(wanted);
+      allowed = true;
+      return answer;
+    }, "nachklang://login");
+    step("library: yes");
+  } catch (e) {
+    step(`library: ${e.code || ""} ${e.detail || e.message}`);
+    if (!allowed) throw e;
+    return e;
+  }
+}
+
+// the music goes on, only the library needs a new login
+function loseLibrary() {
+  if (api?.kind !== "phone" || !api.lists) return;
+  auth.logout();
+  api = createPhoneApi();
+  enterPlayer();
+}
+
+async function connectLibrary(e) {
+  const button = e.currentTarget;
+  button.disabled = true;
+  try {
+    const failed = await permitPhone((text) => log(`phone: ${text}`));
+    if (failed) throw failed;
+    api = phoneApi();
+    enterPlayer();
+    toast("Your library is here");
+  } catch (error) {
+    toast(error.detail ? `${error.message} (${error.detail})` : error.message, 5000);
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -400,6 +532,7 @@ async function preparePhone() {
     cinema: { isOpen: cinema.isOpen, hide: cinema.hide, show: () => !el.player.hidden && (closeSheet(), cinema.show()) },
     playing: () => !!state?.playing,
   });
+  if (about.phone) phoneName = about.phone;
   for (const [id, value] of [["package", about.package], ["fingerprint", about.fingerprint], ["redirect", about.redirect]]) {
     const row = $(`#phone-setup [data-copy="${id}"]`);
     row.querySelector("code").textContent = value;
@@ -418,6 +551,8 @@ async function preparePhone() {
     closeSheet();
     openSpotify().catch(handleError);
   });
+  auth.onLost(loseLibrary);
+  $("#btn-lists").addEventListener("click", connectLibrary);
   const turn = $("#btn-turn");
   turn.hidden = false;
   turn.setAttribute("aria-checked", String(turning.get()));
@@ -524,6 +659,7 @@ function enterPlayer() {
   el.login.hidden = true;
   el.player.hidden = false;
   document.documentElement.classList.toggle("phone-live", api.kind === "phone");
+  document.documentElement.classList.toggle("phone-plain", api.kind === "phone" && !api.lists);
   el.demoBadge.hidden = api.kind !== "demo";
   $("#logout-label").textContent = api.kind === "demo" ? "End demo" : "Log out";
   el.menuTitle.textContent = "Nachklang";
@@ -1099,7 +1235,7 @@ async function planAhead() {
   const { id, item } = state;
   // found nothing? Try again after a while
   if (plan?.id === id && (plan.list.length || plan.busy || plan.tries > 4 || Date.now() - plan.at < 15000 * 3 ** (plan.tries - 1))) return;
-  if (!radioWanted() || onDj()) return; // the DJ chooses its own songs
+  if (!goesOn() || onDj()) return; // the DJ chooses its own songs
   // this song came from the last plan: what is left of it fits as well
   const place = plan?.list.findIndex((t) => t.id === id) ?? -1;
   const left = place >= 0 ? plan.list.slice(place + 1) : [];
@@ -1120,11 +1256,11 @@ async function planAhead() {
 // Every second: is it clear what comes next? Before the song ends, a similar
 // one goes into the queue.
 function keepGoing() {
-  if (!state?.id || !state.playing || state.inactive || state.repeat !== "off" || onDj() || !api || api.kind === "phone") return;
+  if (!state?.id || !state.playing || state.inactive || state.repeat !== "off" || onDj() || !api || (api.kind === "phone" && !api.lists)) return;
   // again after 4, 8, 16 ... seconds, and not for ever
   const tries = nextTries.id === state.id ? nextTries.n : 0;
   if (nextFor !== state.id && tries < 6 && Date.now() - nextAsked > 2000 * 2 ** tries) return loadNextUp();
-  if (nextFor !== state.id || upcoming.length || !radioWanted()) return;
+  if (nextFor !== state.id || upcoming.length || !goesOn()) return;
   planAhead();
   if (!plan?.list.length || plan.sent || plan.id !== state.id || state.duration - currentPosition() > 40000) return;
   const mine = plan;
@@ -1140,6 +1276,9 @@ function keepGoing() {
     }
   );
 }
+
+// on the phone the Spotify app goes on with similar songs by itself
+const goesOn = () => radioWanted() && api?.kind !== "phone";
 
 // Something that keeps the music going: if Spotify only asks for a short break,
 // do it right after that
@@ -1158,7 +1297,7 @@ let pausedByHand = 0;
 let rescues = [];
 
 async function carryOn(from) {
-  if (!from?.item || !radioWanted() || from.contextUri === DJ_URI) return;
+  if (!from?.item || !goesOn() || from.contextUri === DJ_URI) return;
   rescues = rescues.filter((t) => Date.now() - t < 120000);
   if (rescues.length > 3 || Date.now() - (rescues.at(-1) || 0) < 6000) return log("stopped again, giving up");
   rescues.push(Date.now());
@@ -1963,7 +2102,7 @@ let history = [];
 
 // playlists in the history that are not in the library: known once both are here
 function learnLinks() {
-  const own = api?.kind === "spotify" && library.owned();
+  const own = asksSpotify() && library.owned();
   if (own && history.length) links.learn(history, own);
 }
 
@@ -1986,7 +2125,7 @@ async function songsOf(uri) {
     const next = [q?.currently_playing, ...(q?.queue || [])].filter((t) => t?.uri);
     // with little left, the queue repeats itself or goes on with something else
     for (const t of next) if (!mix.songs.some((s) => s.uri === t.uri)) mix.songs.push(slimItem(t));
-    if (api.kind === "spotify") {
+    if (asksSpotify()) {
       const keep = Object.entries(mixSongs).filter(([, m]) => m.day === day).slice(-8);
       store.set(MIXES, JSON.stringify(Object.fromEntries(keep)));
     }
@@ -2005,6 +2144,8 @@ async function learnTaste(playlists) {
     await new Promise((r) => setTimeout(r, 1500));
     if (api !== from) return;
     await taste.prepare();
+    // the phone shares the limit with the other devices, so it asks for less
+    if (from.kind === "phone") return;
     const who = (await api.me().catch(() => null))?.id;
     await taste.scan(playlists, who, () => api === from && library.redraw());
     const albums = await taste.releases();
@@ -2028,14 +2169,14 @@ async function loadRecent(now = false) {
       recentTracks.set(track.uri, track);
     }
     history = r?.items || [];
-    if (api.kind === "spotify") taste.note(history);
+    if (asksSpotify()) taste.note(history);
     library.redraw();
     learnLinks();
     if (!trail.length) {
       trail = (r?.items || []).filter((i) => i.track && i.track.id !== state?.id).slice(0, 12).reverse().map((i) => ({ id: i.track.id, item: i.track, uri: i.track.uri, context: i.context?.uri || null }));
       showAround();
     }
-    if (api.kind === "spotify") record(r?.items || []);
+    if (asksSpotify()) record(r?.items || []);
     paintTimes();
   } catch {
     /* just a bonus, the section stays hidden */
@@ -2051,7 +2192,7 @@ function paintTimes() {
 let limited = 0;
 
 function paintLimit() {
-  const until = api?.kind === "spotify" ? gate.closedUntil() : 0;
+  const until = asksSpotify() ? gate.closedUntil() : 0;
   const box = $("#limit");
   box.hidden = !until;
   const commands = !gate.until("controls");
@@ -2331,6 +2472,7 @@ function toast(text, ms = 2400) {
 function handleError(e, fromPoll = false) {
   if (e instanceof auth.AuthError) {
     toast(e.message, 3500);
+    if (api?.kind === "phone") return loseLibrary();
     store.remove(MODE_KEY);
     showLogin();
     return;
@@ -2548,7 +2690,8 @@ function bindEvents() {
       });
     }
   }
-  $("#btn-report").addEventListener("click", () => (isPhone ? phoneReport() : Promise.resolve(gate.usage())).then((more) => navigator.clipboard.writeText([report(), ...more].join("\n"))).then(() => toast("Copied, you can paste it now"), () => toast("The report could not be copied.")));
+  bindSync();
+  $("#btn-report").addEventListener("click", () => (isPhone ? phoneReport().then((l) => [...l, ...gate.usage()]) : Promise.resolve(gate.usage())).then((more) => navigator.clipboard.writeText([report(), ...more].join("\n"))).then(() => toast("Copied, you can paste it now"), () => toast("The report could not be copied.")));
   $("#btn-reload").addEventListener("click", async () => {
     // ask for the library again, keep what hardly ever changes
     await Promise.all(["/me/playlists", "/playlists", "/me/albums", "/me/tracks", "/me/shows"].map((p) => cache.drop(p)));
@@ -2559,7 +2702,7 @@ function bindEvents() {
   el.logout.addEventListener("click", () => {
     closeSheet();
     if (api?.kind === "phone") setTimeout(() => location.reload(), 200);
-    if (api?.kind === "spotify") {
+    if (asksSpotify()) {
       auth.logout();
       cache.drop();
     }
@@ -2571,7 +2714,7 @@ function bindEvents() {
 
   el.scrim.addEventListener("click", closeSheet);
   for (const btn of document.querySelectorAll("[data-close]")) btn.addEventListener("click", closeSheet);
-  for (const sheet of [el.side, el.devices, el.menu, themes, $("#sheet-looks"), $("#sheet-sort"), $("#sheet-add"), options()]) bindSheetSwipe(sheet);
+  for (const sheet of [el.side, el.devices, el.menu, themes, $("#sheet-looks"), $("#sheet-sort"), $("#sheet-add"), $("#sheet-sync"), options()]) bindSheetSwipe(sheet);
 
   el.list.addEventListener("click", (e) => {
     const row = e.target.closest("button[data-recent]");
