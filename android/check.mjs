@@ -28,6 +28,7 @@ async function look() {
       await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = no)));
       let id = 0;
       const open = new Map();
+      ws.onclose = () => open.forEach((answer) => answer(null)); // null: the page is gone
       ws.onmessage = (e) => {
         const m = JSON.parse(e.data);
         if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
@@ -38,6 +39,7 @@ async function look() {
       await send("Runtime.enable");
       const run = async (expression) => {
         const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+        if (!r) throw new Error("gone");
         if (r.exceptionDetails) errors.push(`${expression}: ${r.exceptionDetails.exception?.description}`);
         return r.result?.value;
       };
@@ -47,6 +49,29 @@ async function look() {
     }
   }
   throw new Error("The app does not show its page.");
+}
+
+// The page can go away when Android ends its process. Say so and look again.
+let gone = 0;
+async function follow() {
+  let now = await look();
+  return {
+    async run(expression) {
+      for (let i = 0; i < 4; i++) {
+        try {
+          return await now.run(expression);
+        } catch {
+          gone++;
+          console.log(`page gone (${expression.slice(0, 50)}), process ${sh(`pidof ${APP} || true`).trim() || "none"}`);
+          console.log(adb("logcat", "-d", "-t", "4000").toString().split("\n").filter((l) => /nachklang|AndroidRuntime|RenderProcess|lowmemory|Killing|chromium/i.test(l)).slice(-14).join("\n"));
+          await wait(3000);
+          now = await look();
+        }
+      }
+      throw new Error("The page keeps going away.");
+    },
+    close: () => now.close(),
+  };
 }
 
 const start = (extra = "") => sh(`am start -W -n ${APP}/io.github.ssh4d0ww.nachklang.MainActivity ${extra}`);
@@ -61,10 +86,11 @@ const cinema = "!document.querySelector('#cinema').hidden";
 
 adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk");
 sh("settings put system accelerometer_rotation 0"); // the rotation lock is on
+await wait(20000); // a phone that has just started is busy with itself
 sh("settings put secure immersive_mode_confirmations confirmed");
 
 start();
-let page = await look();
+const page = await follow();
 await wait(4000);
 shot("1-login");
 console.log("web view", await page.run("navigator.userAgent"));
@@ -131,6 +157,7 @@ await wait(2000);
 check("and it comes back", inFront() && (await page.run("!document.querySelector('#player').hidden")));
 console.log(sh(`dumpsys meminfo ${APP} | grep -E "TOTAL PSS|TOTAL:" || true`));
 const crash = adb("logcat", "-d", "-b", "crash").toString();
+check("page never went away", !gone, String(gone));
 check("no crash", !crash.includes(APP), crash.slice(0, 1500));
 check("page errors", !errors.length, JSON.stringify(errors));
 writeFileSync(`${OUT}/log.txt`, adb("logcat", "-d", "-t", "1500"));
