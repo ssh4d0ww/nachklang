@@ -71,6 +71,7 @@ async function follow() {
       throw new Error("The page keeps going away.");
     },
     close: () => now.close(),
+    again: async () => (now = await look()),
   };
 }
 
@@ -81,8 +82,14 @@ const turn = async (sideways) => {
 };
 // only our own window, others may keep the display on as well
 const ours = () => sh("dumpsys window windows").split(/\n\s*Window #\d+ /).filter((w) => w.slice(0, 200).includes(`${APP}/`)).join("\n");
-const awake = () => /KEEP_SCREEN_ON/.test(ours());
-const why = () => ours().split("\n").map((l, i) => `${i}: ${l.trim()}`).filter((l) => /KEEP_SCREEN|Window\{| fl=|mAttrs/.test(l)).join(" // ").slice(0, 900);
+// Android keeps the display on while somebody inspects the page, so let go first
+async function awake() {
+  page.close();
+  await wait(2500);
+  const answer = /KEEP_SCREEN_ON/.test(ours());
+  await page.again();
+  return answer;
+}
 const cinema = "!document.querySelector('#cinema').hidden";
 
 adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk");
@@ -107,11 +114,11 @@ await wait(5000);
 shot("3-home");
 check("edges", (await page.run("parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))")) > 10, await page.run("['top','right','bottom','left'].map((x) => document.documentElement.style.getPropertyValue('--safe-' + x)).join(' ')"));
 if (!(await page.run("document.querySelector('#player').classList.contains('is-playing')"))) await page.run("document.querySelector('#dock-play').click()");
-check("display may turn off upright", ours().length > 200 && !awake(), why());
+check("display may turn off upright", ours().length > 200 && !(await awake()));
 
 await turn(true);
 check("sideways: cinema", await page.run(cinema), await page.run("`${innerWidth} x ${innerHeight} at ${devicePixelRatio}`"));
-check("sideways: display stays on", awake());
+check("sideways: display stays on", await awake());
 const pictures = `new Promise((done) => { let n = 0; const gl = document.querySelector("#cinema-canvas").getContext("webgl"); const old = gl.drawArrays; gl.drawArrays = (...a) => (n++, old.apply(gl, a)); setTimeout(() => (gl.drawArrays = old, done(n / 3)), 3000); })`;
 const canvas = "(({ width, height }) => `${width} x ${height}`)(document.querySelector('#cinema-canvas'))";
 check("sideways: pictures a second", (await page.run(pictures)) <= 36, `${Math.round(await page.run(pictures))} at ${await page.run(canvas)}`);
@@ -138,9 +145,18 @@ for (const scene of ["sea", "peaks", "deep"]) {
 }
 await page.run("document.querySelector('#picker').hidden || document.querySelector('#picker-close').click()");
 
+await page.run("document.querySelector('#cinema-play').click()");
+await wait(60000);
+check("paused for a minute: still on", await awake());
+await wait(135000);
+check("paused for three minutes: may turn off", !(await awake()));
+await page.run("document.querySelector('#cinema-play').click()");
+await wait(2000);
+check("playing again: stays on", await awake());
+
 await turn(false);
 check("upright: cinema is gone", !(await page.run(cinema)));
-check("upright: display may turn off", !awake(), why());
+check("upright: display may turn off", !(await awake()));
 shot("7-upright");
 
 // the back gesture: first closes the menu, then puts the app away
