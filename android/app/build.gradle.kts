@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.ssh4d0ww.nachklang.test"
         minSdk = 30
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0-test"
+        versionCode = 3
+        versionName = "0.2.1-test"
     }
 
     // Only for test builds. This key is public, so that Spotify always sees the

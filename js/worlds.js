@@ -4,7 +4,7 @@
 // and a height of 1, c1 and c2 are the colors of the music.
 
 const NOISE3 = `
-float hash3(vec3 p) { p = fract(p * vec3(0.1231, 0.1117, 0.1373)); p += dot(p, p.zxy + 27.31); return fract((p.x + p.y) * p.z); }
+float hash3(vec3 p) { p = even(p); p = fract(p * vec3(0.1231, 0.1117, 0.1373)); p += dot(p, p.zxy + 27.31); return fract((p.x + p.y) * p.z); }
 float noise3(vec3 p) {
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);

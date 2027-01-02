@@ -17,8 +17,15 @@ uniform vec3 c1;      // bright color of the cover
 uniform vec3 c2;      // a second color that goes with it
 uniform vec3 tune;    // brightness, strength of the colors, size (1 is normal)
 
-float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
-float hash2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// Random numbers. Every chip rounds a little differently, even in two places of
+// one picture, and what follows makes the smallest difference huge: hills would
+// no longer meet their neighbours. So the input is first put on a fixed grid,
+// and there is no sin() of large numbers, which phones only know roughly.
+float even(float n) { return floor(n * 32.0 + 0.5) / 32.0; }
+vec2 even(vec2 p) { return floor(p * 32.0 + 0.5) / 32.0; }
+vec3 even(vec3 p) { return floor(p * 32.0 + 0.5) / 32.0; }
+float hash(float n) { n = fract(even(n) * 0.1031); n *= n + 33.33; n *= n + n; return fract(n); }
+float hash2(vec2 p) { p = even(p); p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
