@@ -10,7 +10,7 @@ import { createLibrary } from "./library.js";
 import { createHome } from "./home.js";
 import { createBeat } from "./beat.js";
 import { autostart, isDesktop, keepInTray, mediaKeys, setupDesktop } from "./desktop.js";
-import { allowInBrowser, connect as connectPhone, createPhoneApi, isPhone, openSpotify, phoneReport, setupPhone, turning } from "./phone.js";
+import { connect as connectPhone, createPhoneApi, isPhone, openSpotify, phoneReport, setupPhone, turning, wakeSpotify } from "./phone.js";
 import { adjust, chosenColors, setupAdjust } from "./adjust.js";
 import { createCinema } from "./cinema.js";
 import { cache } from "./cache.js";
@@ -318,28 +318,49 @@ function startSpotify() {
 // ------------------------------------------------------------------
 
 const phoneStatus = $("#phone-status");
+const phoneSteps = []; // what happened while connecting, for "Copy details"
+let phoneBusy = false;
 
-async function startPhone() {
+// how: "ask" after pressing the button, "wake" to open Spotify first, otherwise quietly
+async function startPhone(how = "") {
+  if (phoneBusy) return;
+  phoneBusy = true;
   const button = $("#btn-login");
   button.disabled = true;
   button.textContent = "Connecting…";
   phoneStatus.hidden = true;
+  const step = (text) => {
+    phoneSteps.push(`${new Date().toLocaleTimeString("en-GB")} ${text}`);
+    phoneSteps.splice(0, phoneSteps.length - 30);
+    log(`phone: ${text}`);
+  };
   try {
-    await connectPhone(auth.getClientId());
+    const id = auth.getClientId();
+    if (how === "wake") {
+      step("wake Spotify");
+      await wakeSpotify(id);
+    } else await connectPhone(id, how === "ask", step);
+    step("connected");
     phoneTries = 0;
     store.set(MODE_KEY, "phone");
-    if (api?.kind === "phone") return refresh();
-    api = createPhoneApi();
-    enterPlayer();
+    if (api?.kind === "phone") refresh();
+    else {
+      api = createPhoneApi();
+      enterPlayer();
+    }
   } catch (e) {
-    log(`phone: ${e.code} ${e.message}`);
-    if (api?.kind === "phone") return lostPhone(e.message, e.code);
-    if (el.login.hidden) showLogin();
-    phoneStatus.hidden = false;
-    $("#phone-error").textContent = e.message;
-    $("#phone-code").textContent = e.code || "";
-    $("#btn-allow").hidden = e.code !== "UserNotAuthorizedException";
+    step(`failed: ${e.code} ${e.detail || ""}`);
+    if (api?.kind === "phone") lostPhone(e.message, e.code);
+    else {
+      if (el.login.hidden) showLogin();
+      phoneStatus.hidden = false;
+      $("#phone-error").textContent = e.message;
+      $("#phone-code").textContent = [e.code, e.detail].filter(Boolean).join(": ");
+      $("#btn-wake").hidden = e.code !== "NoAnswer";
+      phoneStatus.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
   } finally {
+    phoneBusy = false;
     button.disabled = false;
     button.textContent = "Connect with Spotify";
   }
@@ -351,7 +372,7 @@ let phoneTries = 0;
 function lostPhone(message, code) {
   log(`phone lost: ${code}`);
   if (api?.kind !== "phone") return;
-  if (phoneTries++ < 2) return setTimeout(startPhone, 1500 * phoneTries);
+  if (phoneTries++ < 2) return setTimeout(() => startPhone(), 1500 * phoneTries);
   phoneTries = 0;
   toast(message, 5000);
   api = null;
@@ -375,7 +396,6 @@ async function preparePhone() {
     changed: () => api?.kind === "phone" && refresh(),
     lost: lostPhone,
     back: goBack,
-    allowed: (ok, error) => (ok ? startPhone() : toast(error === "access_denied" ? "You did not allow it." : `Spotify says: ${error}`, 4000)),
     cinema: { isOpen: cinema.isOpen, hide: cinema.hide, show: () => !el.player.hidden && (closeSheet(), cinema.show()) },
     playing: () => !!state?.playing,
   });
@@ -386,7 +406,11 @@ async function preparePhone() {
   }
   $("#web-setup").hidden = true;
   $("#phone-setup").hidden = false;
-  $("#btn-allow").addEventListener("click", () => allowInBrowser(auth.getClientId()));
+  $("#btn-wake").addEventListener("click", () => startPhone("wake"));
+  $("#btn-details").addEventListener("click", () => {
+    const facts = `Nachklang ${about.version}, Android ${about.android}, ${about.phone}, Spotify ${about.spotify}\n${about.package}\n${about.fingerprint}`;
+    navigator.clipboard.writeText([facts, ...phoneSteps].join("\n")).then(() => toast("Copied"));
+  });
   const open = $("#btn-open-spotify");
   open.hidden = false;
   open.addEventListener("click", () => {
@@ -405,7 +429,7 @@ async function preparePhone() {
 
 // log in to Spotify; the browser leaves the page here, the desktop app stays
 async function connect() {
-  if (isPhone) return startPhone();
+  if (isPhone) return startPhone("ask");
   try {
     if (isDesktop) toast("Continue in your browser…", 4000);
     if (await auth.login({ speaker: speakerWanted() })) {

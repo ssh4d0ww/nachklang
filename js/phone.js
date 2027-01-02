@@ -14,17 +14,23 @@ const MAX_QUEUE = 20;
 const PAUSE_MS = 3 * 60000; // after this long without music the display may turn off
 
 export class PhoneError extends Error {
-  constructor(message, code) {
+  constructor(message, code, detail = "") {
     super(message);
     this.code = code;
+    this.detail = detail; // what Spotify said
   }
 }
+
+const SETUP =
+  "Spotify does not recognise Nachklang yet. Usually the Android package name or the SHA-1 fingerprint is missing in the dashboard. Add both there in one go and press Save, then try again.";
 
 const HINTS = {
   CouldNotFindSpotifyApp: "The Spotify app is not installed on this phone.",
   NotLoggedInException: "Please log in to the Spotify app first.",
-  AuthenticationFailedException: "Spotify does not know this app yet. Please check the three entries in the dashboard and the Client ID.",
-  UserNotAuthorizedException: "Spotify needs your permission first.",
+  AuthenticationFailedException: SETUP,
+  UserNotAuthorizedException: SETUP,
+  NotAllowed: SETUP,
+  NoAnswer: "Spotify does not answer. Open it with the button below, wait a moment and come back here.",
   OfflineModeException: "The Spotify app is in offline mode. Please turn that off for connecting.",
   UnsupportedFeatureVersionException: "Please update the Spotify app.",
 };
@@ -48,7 +54,7 @@ function hear(m) {
   const waiting = open.get(m.id);
   open.delete(m.id);
   if (!waiting) return;
-  if (m.code) waiting.reject(new PhoneError(HINTS[m.code] || m.error || m.code, m.code));
+  if (m.code) waiting.reject(new PhoneError(HINTS[m.code] || m.error || m.code, m.code, m.error));
   else waiting.resolve(m.value);
 }
 
@@ -166,8 +172,31 @@ export function createPhoneApi() {
 
 // ---- connecting ----
 
-export const connect = (clientId) => call("connect", { clientId });
-export const allowInBrowser = (clientId) => call("allow", { clientId });
+// ask: a person has pressed the button, so Spotify may open its own window. The
+// phone itself makes sure that there is always an answer.
+export async function connect(clientId, ask, step = () => {}) {
+  try {
+    step(`connect, ask ${ask}`);
+    return await call("connect", { clientId, ask });
+  } catch (e) {
+    step(`${e.code}: ${e.detail}`);
+    if (!ask || e.code !== "UserNotAuthorizedException") throw e;
+  }
+  step("open Spotify's permission window");
+  const answer = await call("allow", { clientId });
+  step(`permission: ${answer.ok ? "yes" : answer.error}`);
+  if (answer.error === "cancelled") throw new PhoneError("The permission window was closed before you agreed.", "Cancelled");
+  if (!answer.ok) throw new PhoneError(HINTS.NotAllowed, "NotAllowed", answer.error);
+  try {
+    return await call("connect", { clientId, ask });
+  } catch (e) {
+    step(`${e.code}: ${e.detail}`);
+    throw e;
+  }
+}
+
+// opens Spotify and connects while it is in front
+export const wakeSpotify = (clientId) => call("wake", { clientId });
 export const openSpotify = () => call("openSpotify");
 
 // ---- tempo and key of songs, like desktop/src/facts.rs does it ----
@@ -194,7 +223,7 @@ export const turning = {
   },
 };
 
-// actions: { changed, lost, back, allowed, cinema, playing }
+// actions: { changed, lost, back, cinema, playing }
 export async function setupPhone(actions) {
   if (!isPhone) return null;
   const root = document.documentElement;
@@ -202,7 +231,6 @@ export async function setupPhone(actions) {
   P.onmessage = (e) => hear(JSON.parse(e.data));
   changed = actions.changed;
   on.lost = (m) => actions.lost(HINTS[m.code] || "The connection to Spotify is gone.", m.code);
-  on.allowed = (m) => actions.allowed(m.ok, m.error);
   on.back = () => actions.back() || call("leave");
 
   const edges = ({ top = 0, right = 0, bottom = 0, left = 0 }) => {

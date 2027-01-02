@@ -9,8 +9,8 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.util.Base64
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -24,11 +24,14 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.spotify.sdk.android.auth.AuthorizationClient
+import com.spotify.sdk.android.auth.AuthorizationRequest
+import com.spotify.sdk.android.auth.AuthorizationResponse
+import com.spotify.sdk.android.auth.PKCEInformationFactory
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.security.SecureRandom
 import kotlin.concurrent.thread
 
 /**
@@ -41,7 +44,7 @@ class MainActivity : Activity() {
     private lateinit var spotify: Spotify
     private var page: JavaScriptReplyProxy? = null
     private var insets = JSONObject()
-    private var loginState = ""
+    private var asked: ((Any?, Throwable?) -> Unit)? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(saved: Bundle?) {
@@ -107,6 +110,16 @@ class MainActivity : Activity() {
         spotify.comeBack()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::spotify.isInitialized) spotify.inFront = true
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (::spotify.isInitialized) spotify.inFront = false
+    }
+
     override fun onStop() {
         super.onStop()
         if (!::web.isInitialized) return
@@ -150,8 +163,12 @@ class MainActivity : Activity() {
         try {
             when (val what = m.getString("do")) {
                 "hello" -> done(about(), null)
-                "connect" -> spotify.connect(m.getString("clientId")) { e -> done(true, e) }
-                "allow" -> done(allow(m.getString("clientId")), null)
+                "connect" -> spotify.connect(m.getString("clientId"), m.optBoolean("ask")) { e -> done(true, e) }
+                "allow" -> allow(m.getString("clientId"), ::done)
+                "wake" -> {
+                    openSpotify()
+                    spotify.wake(m.getString("clientId")) { e -> done(true, e) }
+                }
                 "facts" -> facts(m.getString("path"), ::done)
                 "cinema" -> done(cinema(m.getBoolean("open"), m.getBoolean("awake")), null)
                 "turn" -> done(turnWith(m.getBoolean("on")), null)
@@ -172,6 +189,9 @@ class MainActivity : Activity() {
         .put("package", packageName)
         .put("fingerprint", fingerprint())
         .put("redirect", Spotify.REDIRECT)
+        .put("android", Build.VERSION.SDK_INT)
+        .put("phone", Build.MODEL)
+        .put("spotify", runCatching { packageManager.getPackageInfo("com.spotify.music", 0).versionName }.getOrNull() ?: "not installed")
 
     private fun fingerprint(): String {
         val info = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
@@ -206,30 +226,28 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Spotify normally asks for permission inside its own app. If that does not
-     * work, ask in the browser: afterwards Spotify knows the answer as well.
+     * Spotify's own window "Do you allow this app?", opened by Spotify's login
+     * library. It also says what is wrong if the app is not set up correctly.
+     * The code it gives back is not needed, only that Spotify knows the answer.
      */
-    private fun allow(clientId: String) {
-        fun random() = Base64.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) }, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-        loginState = random()
-        val challenge = MessageDigest.getInstance("SHA-256").digest(random().toByteArray())
-        open(Uri.parse("https://accounts.spotify.com/authorize").buildUpon()
-            .appendQueryParameter("client_id", clientId)
-            .appendQueryParameter("response_type", "code")
-            .appendQueryParameter("redirect_uri", Spotify.REDIRECT)
-            .appendQueryParameter("scope", "app-remote-control")
-            .appendQueryParameter("state", loginState)
-            .appendQueryParameter("code_challenge_method", "S256")
-            .appendQueryParameter("code_challenge", Base64.encodeToString(challenge, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
-            .build())
+    private fun allow(clientId: String, done: (Any?, Throwable?) -> Unit) {
+        val request = AuthorizationRequest.Builder(clientId, AuthorizationResponse.Type.CODE, Spotify.REDIRECT)
+            .setScopes(arrayOf("app-remote-control"))
+            .setPkceInformation(PKCEInformationFactory.create())
+            .build()
+        asked = done
+        AuthorizationClient.openLoginActivity(this, ALLOW, request)
     }
 
-    override fun onNewIntent(now: Intent) {
-        super.onNewIntent(now)
-        val uri = now.data ?: return
-        if (uri.scheme != "nachklang" || loginState.isEmpty() || uri.getQueryParameter("state") != loginState) return
-        loginState = ""
-        tell(JSONObject().put("event", "allowed").put("ok", uri.getQueryParameter("code") != null).put("error", uri.getQueryParameter("error") ?: ""))
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != ALLOW) return
+        val answer = if (resultCode == RESULT_OK) AuthorizationClient.getResponse(resultCode, data) else null
+        asked?.invoke(JSONObject()
+            .put("ok", answer?.type == AuthorizationResponse.Type.CODE)
+            .put("error", if (answer == null) "cancelled" else answer.error ?: answer.type.name), null)
+        asked = null
     }
 
     /** Tempo and key of songs from ReccoBeats, which does not answer to web pages. */
@@ -256,5 +274,6 @@ class MainActivity : Activity() {
 
     companion object {
         const val HOST = "appassets.androidplatform.net"
+        const val ALLOW = 7
     }
 }

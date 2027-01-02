@@ -1,6 +1,8 @@
 package io.github.ssh4d0ww.nachklang
 
 import android.app.Activity
+import android.os.Handler
+import android.os.Looper
 import com.spotify.android.appremote.api.ConnectionParams
 import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.ContentApi
@@ -18,60 +20,98 @@ import org.json.JSONObject
 class Spotify(private val activity: Activity, private val tell: (JSONObject) -> Unit) {
     private var clientId: String? = null
     private var remote: SpotifyAppRemote? = null
-    private var connecting = false
-    private var attempt = 0
+    private var attempt: Attempt? = null // at most one at a time
+    private val waiting = mutableListOf<(Throwable?) -> Unit>()
+    private val clock = Handler(Looper.getMainLooper())
+
+    /** Is our own window in front? Nobody is hurried while answering Spotify's questions. */
+    var inFront = false
 
     private val connected get() = remote?.isConnected == true
 
-    fun connect(id: String, done: (Throwable?) -> Unit) {
+    private class Attempt(val room: Room) {
+        var seconds = 0
+    }
+
+    /** ask: Spotify may open a window and ask for permission. */
+    fun connect(id: String, ask: Boolean, done: (Throwable?) -> Unit) {
         if (connected && id == clientId) return done(null)
         leave()
+        // a new attempt replaces the old one and answers for it, too
+        attempt?.room?.leave()
+        waiting += done
         clientId = id
-        connecting = true
-        val mine = ++attempt
-        var answered = false
-        val params = ConnectionParams.Builder(id).setRedirectUri(REDIRECT).showAuthView(true).build()
-        SpotifyAppRemote.connect(activity, params, object : Connector.ConnectionListener {
+        val mine = Attempt(Room(activity))
+        attempt = mine
+        val params = ConnectionParams.Builder(id).setRedirectUri(REDIRECT).showAuthView(ask).build()
+        SpotifyAppRemote.connect(mine.room, params, object : Connector.ConnectionListener {
+            var own: SpotifyAppRemote? = null
+
             override fun onConnected(r: SpotifyAppRemote) {
-                if (mine != attempt) return SpotifyAppRemote.disconnect(r)
-                connecting = false
-                answered = true
+                if (own != null) return // Spotify says this again when its user changes
+                own = r
+                if (attempt !== mine) return SpotifyAppRemote.disconnect(r)
+                attempt = null
                 remote = r
                 listen(r)
-                done(null)
+                answer(null)
             }
 
             // also called when an existing connection breaks
             override fun onFailure(e: Throwable) {
-                if (mine != attempt) return
-                connecting = false
-                remote = null
-                if (answered) tell(JSONObject().put("event", "lost").put("code", e.javaClass.simpleName))
-                else {
-                    answered = true
-                    done(e)
+                if (attempt === mine) {
+                    attempt = null
+                    answer(e)
+                } else if (own != null && own === remote) {
+                    remote = null
+                    tell(JSONObject().put("event", "lost").put("code", e.javaClass.simpleName))
                 }
             }
         })
+        count(mine)
     }
+
+    private fun count(mine: Attempt) {
+        clock.postDelayed({
+            if (attempt !== mine) return@postDelayed
+            if (inFront) mine.seconds++
+            if (mine.seconds < PATIENCE) return@postDelayed count(mine)
+            attempt = null
+            mine.room.leave()
+            answer(NoAnswer())
+        }, 1000)
+    }
+
+    private fun answer(e: Throwable?) {
+        val all = waiting.toList()
+        waiting.clear()
+        all.forEach { it(e) }
+    }
+
+    /** Spotify answers best while it is open itself. */
+    fun wake(id: String, done: (Throwable?) -> Unit) = clock.postDelayed({ connect(id, true, done) }, 2500)
 
     /** Back on the screen: connect again if we were connected before. */
     fun comeBack() {
         val id = clientId ?: return
-        if (connected || connecting) return
-        connect(id) { e ->
+        if (!again || connected || attempt != null) return
+        again = false
+        connect(id, false) { e ->
             if (e != null) tell(JSONObject().put("event", "lost").put("code", e.javaClass.simpleName))
-            else tell(JSONObject().put("event", "back again"))
         }
     }
 
-    /** Nobody looks any more. While Spotify asks for permission, keep waiting. */
+    private var again = false
+
+    /** Nobody looks any more. An attempt goes on, maybe Spotify is just asking. */
     fun leave() {
         val r = remote ?: return
         remote = null
-        attempt++
+        again = true
         SpotifyAppRemote.disconnect(r)
     }
+
+    class NoAnswer : Exception("No answer within $PATIENCE seconds.")
 
     private fun listen(r: SpotifyAppRemote) {
         r.playerApi.subscribeToPlayerState().setEventCallback { s -> if (remote === r) tell(describe(s)) }
@@ -135,5 +175,6 @@ class Spotify(private val activity: Activity, private val tell: (JSONObject) -> 
 
     companion object {
         const val REDIRECT = "nachklang://login"
+        const val PATIENCE = 12
     }
 }

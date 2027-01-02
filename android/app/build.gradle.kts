@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.ssh4d0ww.nachklang.test"
         minSdk = 30
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-test"
+        versionCode = 2
+        versionName = "0.2.0-test"
     }
 
     // Only for test builds. This key is public, so that Spotify always sees the
@@ -55,5 +55,7 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     // Spotify's own library to control the installed Spotify app (Apache License 2.0)
     implementation(files("libs/spotify-app-remote-release-0.8.0.aar"))
+    // and its login library, for the question "Do you allow this app?"
+    implementation("com.spotify.android:auth:5.0.0")
     implementation("com.google.code.gson:gson:2.11.0")
 }

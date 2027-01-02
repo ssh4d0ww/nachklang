@@ -109,6 +109,33 @@ await wait(2500);
 check("without the Spotify app", (await page.run("document.querySelector('#phone-code').textContent")) === "CouldNotFindSpotifyApp", await page.run("document.querySelector('#phone-error').textContent"));
 shot("2-no-spotify");
 
+// a stand-in for Spotify that asks for permission and then never answers
+const front = () => sh("dumpsys activity activities | grep -m1 topResumedActivity || true").trim();
+adb("install", "-r", "android/fake/build/outputs/apk/debug/fake-debug.apk");
+await page.run("document.querySelector('#btn-login').click()");
+await wait(6000);
+check("Spotify may open its question", front().includes("com.spotify.music"), front());
+shot("2-question");
+await wait(15000);
+sh("input keyevent BACK");
+await wait(3000);
+check("nobody is hurried while answering", await page.run("document.querySelector('#btn-login').disabled"), front());
+await wait(13000);
+check("silence ends with a message", (await page.run("document.querySelector('#phone-code').textContent")).startsWith("NoAnswer") && !(await page.run("document.querySelector('#btn-login').disabled")), await page.run("document.querySelector('#phone-status').innerText"));
+check("the connection is let go", /StandIn.*let go/.test(adb("logcat", "-d").toString()));
+await page.run("document.querySelector('#btn-login').click()");
+await wait(5000);
+check("trying again really tries again", front().includes("com.spotify.music"), front());
+sh("input keyevent BACK");
+await wait(16000);
+check("and ends as well", !(await page.run("document.querySelector('#btn-login').disabled")));
+await page.run("document.querySelector('#btn-details').click()");
+console.log("details", await page.run("document.querySelector('#phone-code').textContent"));
+adb("uninstall", "com.spotify.music");
+await wait(1500);
+if (!front().includes(APP)) start();
+await wait(1500);
+
 await page.run("document.querySelector('#btn-demo').click()");
 await wait(5000);
 shot("3-home");
@@ -152,14 +179,16 @@ for (const scene of ["sea", "peaks", "deep"]) {
 }
 await page.run("document.querySelector('#picker').hidden || document.querySelector('#picker-close').click()");
 
-await page.run("document.querySelector('#cinema-play').click()");
-await wait(60000);
-check("paused for a minute: still on", await awake());
-await wait(135000);
-check("paused for three minutes: may turn off", !(await awake()));
-await page.run("document.querySelector('#cinema-play').click()");
-await wait(2000);
-check("playing again: stays on", await awake());
+if (process.env.LONG) {
+  await page.run("document.querySelector('#cinema-play').click()");
+  await wait(60000);
+  check("paused for a minute: still on", await awake());
+  await wait(135000);
+  check("paused for three minutes: may turn off", !(await awake()));
+  await page.run("document.querySelector('#cinema-play').click()");
+  await wait(2000);
+  check("playing again: stays on", await awake());
+}
 
 await turn(false);
 check("upright: cinema is gone", !(await page.run(cinema)));

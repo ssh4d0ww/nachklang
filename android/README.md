@@ -2,7 +2,8 @@
 
 A small native shell around the same web app. The music plays in the Spotify app
 on the phone; Nachklang controls it with Spotify's own [App Remote
-library](https://github.com/spotify/android-sdk) (in `app/libs`, Apache License 2.0).
+library](https://github.com/spotify/android-sdk) (in `app/libs`, Apache License 2.0)
+and asks for permission with its [login library](https://github.com/spotify/android-auth).
 That needs no requests to Spotify's servers. The library, search and the queue
 are not in this version yet.
 
