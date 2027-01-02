@@ -19,12 +19,17 @@ class Question : Activity() {
 }
 
 class Silent : Service() {
-    private val ear = Messenger(object : Handler(Looper.getMainLooper()) {
+    private val ear: Messenger = Messenger(object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(m: Message) {
-            Log.i("StandIn", "heard a message, staying silent")
-            startActivity(Intent(this@Silent, Question::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val text = m.data.getByteArray("MESSAGE_BODY")?.decodeToString()
+            Log.i("StandIn", "heard ${text ?: "a knock"}")
+            if (text == null) m.replyTo.send(Message.obtain(null, 1).apply { replyTo = shareEar() })
+            // the real one asks here, and if it cannot, nothing ever happens again
+            else startActivity(Intent(this@Silent, Question::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     })
+
+    private fun shareEar() = ear
 
     override fun onBind(by: Intent) = ear.binder
 

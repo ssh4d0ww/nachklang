@@ -122,6 +122,7 @@ await wait(3000);
 check("nobody is hurried while answering", await page.run("document.querySelector('#btn-login').disabled"), front());
 await wait(13000);
 check("silence ends with a message", (await page.run("document.querySelector('#phone-code').textContent")).startsWith("NoAnswer") && !(await page.run("document.querySelector('#btn-login').disabled")), await page.run("document.querySelector('#phone-status').innerText"));
+console.log("the stand-in heard:", adb("logcat", "-d", "-s", "StandIn").toString().split("\n").slice(1, 5).join(" | ").slice(0, 700));
 check("the connection is let go", /StandIn.*let go/.test(adb("logcat", "-d").toString()));
 await page.run("document.querySelector('#btn-login').click()");
 await wait(5000);
