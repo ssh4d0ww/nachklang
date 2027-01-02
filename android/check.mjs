@@ -54,7 +54,9 @@ const turn = async (sideways) => {
   adb("emu", "sensor", "set", "acceleration", sideways ? "9.81:0:0" : "0:9.81:0");
   await wait(6000);
 };
-const awake = () => /KEEP_SCREEN_ON/.test(sh(`dumpsys window windows | grep -A 12 "${APP}"`));
+// only our own window, others may keep the display on as well
+const ours = () => sh("dumpsys window windows").split(/\n\s*Window #\d+ /).filter((w) => w.slice(0, 200).includes(`${APP}/`)).join("\n");
+const awake = () => /KEEP_SCREEN_ON/.test(ours());
 const cinema = "!document.querySelector('#cinema').hidden";
 
 adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk");
@@ -78,11 +80,14 @@ await wait(5000);
 shot("3-home");
 check("edges", (await page.run("parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))")) > 10, await page.run("['top','right','bottom','left'].map((x) => document.documentElement.style.getPropertyValue('--safe-' + x)).join(' ')"));
 if (!(await page.run("document.querySelector('#player').classList.contains('is-playing')"))) await page.run("document.querySelector('#dock-play').click()");
-check("display may turn off upright", !awake());
+check("display may turn off upright", ours().length > 200 && !awake());
 
 await turn(true);
 check("sideways: cinema", await page.run(cinema), await page.run("`${innerWidth} x ${innerHeight} at ${devicePixelRatio}`"));
 check("sideways: display stays on", awake());
+const pictures = `new Promise((done) => { let n = 0; const gl = document.querySelector("#cinema-canvas").getContext("webgl"); const old = gl.drawArrays; gl.drawArrays = (...a) => (n++, old.apply(gl, a)); setTimeout(() => (gl.drawArrays = old, done(n / 3)), 3000); })`;
+const canvas = "(({ width, height }) => `${width} x ${height}`)(document.querySelector('#cinema-canvas'))";
+check("sideways: pictures a second", (await page.run(pictures)) <= 36, `${Math.round(await page.run(pictures))} at ${await page.run(canvas)}`);
 check("sideways: full screen", !/mVisible=true/.test(sh("dumpsys window | grep -A2 'type=statusBars' | grep -m1 mVisible || true")));
 await wait(6000);
 shot("4-sideways");
@@ -90,6 +95,7 @@ sh("input tap 1400 500");
 await wait(700);
 check("first tap only wakes", await page.run("document.querySelector('#player').classList.contains('is-playing')"));
 shot("5-buttons");
+console.log("places", await page.run(`JSON.stringify([".cinema-top", ".cinema-bottom", "#cinema-stage", "#cinema-stage .sg-row, #cinema-stage h2"].map((q) => { const b = document.querySelector(q)?.getBoundingClientRect(); return b && [q, ...[b.left, b.top, b.right, b.bottom].map(Math.round)].join(" "); }))`), await page.run("['top','right','bottom','left'].map((x) => document.documentElement.style.getPropertyValue('--safe-' + x)).join(' ')"));
 const song = "document.querySelector('#title').textContent";
 const before = await page.run(song);
 sh("input swipe 1900 700 1100 700 180");
@@ -101,6 +107,7 @@ for (const scene of ["sea", "peaks", "deep"]) {
   await page.run(`document.querySelector('.pk-item[data-key="${scene}"]').click()`);
   await wait(6000);
   shot(`6-${scene}`);
+  check(`scene ${scene}`, (await page.run("document.querySelector('#cinema').dataset.scene")) === scene && (await page.run("document.querySelector('#picker').hidden")), `${Math.round(await page.run(pictures))} a second at ${await page.run(canvas)}`);
 }
 await page.run("document.querySelector('#picker').hidden || document.querySelector('#picker-close').click()");
 
